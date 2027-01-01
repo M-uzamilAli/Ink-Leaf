@@ -95,8 +95,8 @@ export const paint = (el: HTMLElement, text: Styled, gaps: Gap[]) => paintText(e
 export function pageFits(text: Styled, gaps: Gap[]) {
   lay(text, gaps)
   const probe = copy(LINE_W)
-  // Tails of letters on the last line may hang a little lower, but never as far as another line.
-  return probe.scrollHeight <= probe.clientHeight + 10
+  // Tails of letters on the last line may hang lower, large ones most of all, but never as far as another line.
+  return probe.scrollHeight <= probe.clientHeight + 20
 }
 
 /** The line and distance from the left where the next letter after this text would go. */

@@ -185,7 +185,7 @@ export function Writing({ index, text: page, gaps, hint, hintHand, caret, rubbed
     /** Lets you write anywhere on the paper: lines and spaces are added up to where you pressed. */
     const openingAt = (e: MouseEvent, near: number): Opening | null => {
       const { page: old, gaps, tools: t } = now.current
-      const pen = { ink: t!.pen.ink, hand: t!.pen.hand }
+      const pen = { ink: t!.pen.ink, hand: t!.pen.hand, size: t!.pen.size }
       const { x, y } = spotOf(e)
       const row = Math.max(0, Math.min(LAST_ROW, Math.floor(y / ROW)))
       const end = old.text.length

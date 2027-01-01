@@ -18,9 +18,9 @@ import { Settings } from './controls/Settings'
 import { Tray } from './controls/Tray'
 import { blankPage, isBlankDay, isBlankPage, longDate, todayKey } from './diary/day'
 import { placePhoto } from './diary/place'
-import { marksOf, rewrite, styledOf, withStyled, type Styled } from './diary/styled'
+import { marksOf, part, rewrite, styledOf, withStyled, type Styled } from './diary/styled'
 import { clearUnusedPhotos } from './diary/store'
-import { LINE_W, type Day, type Glow, type Mark, type Marks, type PageData, type Pen, type Photo, type Shape, type Tool } from './diary/types'
+import { LINE_W, SIZES, type Day, type Glow, type Mark, type Marks, type PageData, type Pen, type Photo, type Shape, type TextSize, type Tool } from './diary/types'
 import { useDiary } from './diary/useDiary'
 
 const OPEN_MS = 1100
@@ -92,6 +92,7 @@ export function App() {
   /** How the next words will stand out. */
   const [marks, setMarks] = useState<Marks>({})
   const markRef = useRef<(kind: Mark) => void>(() => undefined)
+  const stepRef = useRef<(by: 1 | -1) => void>(() => undefined)
   /** The words last chosen on a page, which a newly picked pen goes over. */
   const chosen = useRef({ page: 0, from: 0, to: 0 })
   const activePage = useRef(0)
@@ -376,6 +377,7 @@ export function App() {
       else if ((e.ctrlKey || e.metaKey) && !typing && e.key.toLowerCase() === 'z') (e.shiftKey ? redo : undo)()
       else if (e.ctrlKey && !typing && e.key.toLowerCase() === 'y') redo()
       else if ((e.ctrlKey || e.metaKey) && !typing && tool === 'write' && shortcut(e)) markRef.current(shortcut(e)!)
+      else if ((e.ctrlKey || e.metaKey) && e.shiftKey && !typing && tool === 'write' && '<>,.'.includes(e.key)) stepRef.current('>.'.includes(e.key) ? 1 : -1)
       else return
       e.preventDefault()
     }
@@ -407,11 +409,11 @@ export function App() {
     }
   }
 
-  const { ink, hand } = prefs
+  const { ink, hand, size } = prefs
   const pageTools = useMemo(
     () => ({
       typing: tool === 'write',
-      pen: { ink, hand, ...marks },
+      pen: { ink, hand, size, ...marks },
       onText,
       onSelect: (index: number, from: number, to: number) => void (chosen.current = { page: index, from, to }),
       onBackToPrevious: (index: number) => {
@@ -421,7 +423,7 @@ export function App() {
       },
       onFocusPage: (index: number) => void (activePage.current = index),
     }),
-    [current, hand, ink, marks, onText, single, tool],
+    [current, hand, ink, marks, onText, single, size, tool],
   )
   const onRubOut = useCallback(
     (letters: Map<number, Set<number>>, undoable: boolean) => {
@@ -499,15 +501,31 @@ export function App() {
     putText(index, next, from, to)
   }
 
-  const marksNow = (): Marks => {
-    const words = selection()
-    if (!words) return marks
+  /** The selected words themselves, without spaces caught at either end. */
+  const core = (words: NonNullable<ReturnType<typeof selection>>): [Styled, number, number] => {
     const { text } = words.text
     let { from, to } = words
     while (!text[from].trim()) from++
     while (!text[to - 1].trim()) to--
-    return marksOf(words.text, from, to)
+    return [words.text, from, to]
   }
+  const marksNow = (): Marks => {
+    const words = selection()
+    return words ? marksOf(...core(words)) : marks
+  }
+
+  /** The size of the first selected word, or the one you write with. */
+  const sizeNow = () => {
+    const words = selection()
+    return words ? part(...core(words)).runs[0].size : size
+  }
+  /** Only the selected words change size. With none selected, what you write next does. */
+  const onSize = (next: TextSize | undefined) => (selection() ? restyle({ size: next }) : setPrefs({ size: next }))
+  const onStep = (by: 1 | -1) => {
+    const at = SIZES.indexOf(sizeNow()) + by
+    if (at >= 0 && at < SIZES.length) onSize(SIZES[at])
+  }
+  stepRef.current = onStep
 
   /** Marks the selected words. With none selected, what you write next is marked. */
   const standOut = (change: Marks) => (selection() ? restyle(change) : setMarks((m) => ({ ...m, ...change })))
@@ -517,6 +535,9 @@ export function App() {
     marks: marksNow,
     glow: prefs.glow,
     onMark,
+    size: sizeNow,
+    onSize,
+    onStep,
     onGlow: (glow: Glow) => {
       setPrefs({ glow })
       standOut({ glow })

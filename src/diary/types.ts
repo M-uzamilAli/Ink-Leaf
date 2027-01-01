@@ -1,10 +1,15 @@
 // Writing, drawing and photos are stored apart, so later versions can let drawings follow edited text.
 export type InkKey = 'ink' | 'blue' | 'ribbon' | 'leaf' | 'plum' | 'umber'
 export type HandKey = 'flowing' | 'quick' | 'neat' | 'looped'
+/** How large words are written. Missing means the normal size. */
+export type TextSize = 'small' | 'large' | 'huge'
+/** From smallest to largest. */
+export const SIZES: (TextSize | undefined)[] = ['small', undefined, 'large', 'huge']
 /** What a word is written with. */
 export interface Pen {
   ink: InkKey
   hand: HandKey
+  size?: TextSize
 }
 /** Ways to make words stand out. */
 export type Mark = 'bold' | 'under' | 'glow' | 'strike'

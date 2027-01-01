@@ -44,8 +44,8 @@ export function rubOut(s: Styled, letters: Iterable<number>, spot: (text: Styled
       const b = spot(part(out, 0, to))
       if (a.row === b.row) fill = Math.max(0, Math.round(Math.abs(b.x - a.x) / space(part(out, from, to).runs[0])))
     } else if (ahead === 1 && (!from || /\s/.test(text[from - 1]))) to++
-    const { ink, hand } = part(out, from, to).runs[0]
-    const next = join(part(out, 0, from), written(' '.repeat(fill), { ink, hand }), part(out, to))
+    const { ink, hand, size } = part(out, from, to).runs[0]
+    const next = join(part(out, 0, from), written(' '.repeat(fill), { ink, hand, size }), part(out, to))
     const tail = text.length - to
     // Nothing is left below, so the empty lines that led there go too.
     if (blank(next.text.slice(from)) && s.runsOn === undefined) out = part(next, 0, next.text.trimEnd().length)

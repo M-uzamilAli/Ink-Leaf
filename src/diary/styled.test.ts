@@ -20,6 +20,16 @@ describe('words keep the pen they were written with', () => {
   })
   it('changing ink keeps the handwriting', () =>
     expect(rewrite(written('ab', curly), 0, 2, { ink: 'ink' }).runs).toEqual([{ n: 2, ink: 'ink', hand: 'flowing' }]))
+  it('changes the size of chosen words, and back to normal leaves no trace', () => {
+    const s = rewrite(written('one two', dark), 4, 7, { size: 'huge' })
+    expect(s.runs).toEqual([{ n: 4, ...dark }, { n: 3, ...dark, size: 'huge' }])
+    expect(rewrite(s, 4, 7, { size: undefined }).runs).toHaveLength(1)
+  })
+  it('writing inside large words is as large, after them it is not', () => {
+    const s = written('title', { ...dark, size: 'large' })
+    expect(replace(s, 2, 2, 'X', dark).runs).toEqual([{ n: 6, ...dark, size: 'large' }])
+    expect(replace(s, 5, 5, 'X', dark).runs).toEqual([{ n: 5, ...dark, size: 'large' }, { n: 1, ...dark }])
+  })
   it('can be cut anywhere and joined again', () => {
     const s = replace(replace(written('hello ', dark), 6, 6, 'world', red), 3, 3, '!', curly)
     for (let i = 0; i <= s.text.length; i++) expect(join(part(s, 0, i), part(s, i))).toEqual(s)

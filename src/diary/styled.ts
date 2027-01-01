@@ -11,7 +11,7 @@ export interface Styled {
 type Stroke = Omit<Run, 'n'>
 
 export const MARKS: Mark[] = ['bold', 'under', 'glow', 'strike']
-const EXTRAS = [...MARKS, 'pace', 'apart', 'rubbed'] as const
+const EXTRAS = [...MARKS, 'size', 'pace', 'apart', 'rubbed'] as const
 
 const samePen = (a: Stroke, b: Stroke) => a.ink === b.ink && a.hand === b.hand && EXTRAS.every((k) => (a[k] || undefined) === (b[k] || undefined))
 
@@ -63,18 +63,19 @@ export const marksOf = (s: Styled, from: number, to: number): Marks => {
   return Object.fromEntries(MARKS.map((m) => [m, runs.every((r) => r[m] === runs[0][m]) && runs[0]?.[m]]).filter(([, on]) => on))
 }
 
-/** Writing in the middle of bold words is bold too. */
-function marksAround(s: Styled, from: number, to: number): Marks {
+/** Writing in the middle of bold words is bold too, and as large as they are. */
+function marksAround(s: Styled, from: number, to: number): Marks & Pick<Pen, 'size'> {
   if (!from || to >= s.text.length) return {}
   const before = part(s, from - 1, from).runs[0]
   const after = part(s, to, to + 1).runs[0]
-  return Object.fromEntries(MARKS.filter((m) => before[m] && after[m]).map((m) => [m, before[m]]))
+  const marks = Object.fromEntries(MARKS.filter((m) => before[m] && after[m]).map((m) => [m, before[m]]))
+  return before.size && before.size === after.size ? { ...marks, size: before.size } : marks
 }
 
 export const replace = (s: Styled, from: number, to: number, text: string, pen: Pen & Marks) =>
   join(part(s, 0, from), written(text, { ...pen, ...marksAround(s, from, to) }), part(s, to))
 
-/** Goes over words already written with another ink or handwriting. */
+/** Goes over words already written with another ink, handwriting or size. */
 export function rewrite(s: Styled, from: number, to: number, change: Partial<Stroke>): Styled {
   const middle = part(s, from, to)
   return join(part(s, 0, from), { ...middle, runs: middle.runs.map((r) => ({ ...r, ...change })) }, part(s, to))

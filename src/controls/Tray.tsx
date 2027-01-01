@@ -3,7 +3,7 @@ import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { InkLine } from '../book/InkLine'
 import { shapePoints, wavy } from '../book/shapes'
 import type { HandKey, InkKey, LineKind, Nib, Pen as PenChoice, Point, Rubber, Shape, Tool } from '../diary/types'
-import { GlowRow, MarkButtons, type MarkProps } from './Emphasis'
+import { GlowRow, MarkButtons, SizeRow, type MarkProps } from './Emphasis'
 
 const TOOLS: { key: Tool; name: string; Icon: LucideIcon }[] = [
   { key: 'read', name: 'Just read', Icon: MousePointer2 },
@@ -143,6 +143,7 @@ export function Tray({ tool, nib, shape, pen, canUndo, onTool, onNib, onShape, r
         <MarkButtons {...marking} />
       </div>
       <GlowRow {...marking} />
+      <SizeRow {...marking} />
       <div className="pen-row hands" role="group" aria-label="Handwriting">
         {HANDS.map((h) => (
           <button key={h.key} aria-label={h.name} title={h.name} aria-pressed={pen.hand === h.key} onClick={() => onPen({ hand: h.key })}>

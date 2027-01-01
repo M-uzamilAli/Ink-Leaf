@@ -1,6 +1,6 @@
-import { Bold, Highlighter, Strikethrough, Underline, type LucideIcon } from 'lucide-react'
+import { AArrowDown, AArrowUp, Bold, Highlighter, Strikethrough, Underline, type LucideIcon } from 'lucide-react'
 import { useEffect, useState } from 'react'
-import type { Glow, Mark, Marks } from '../diary/types'
+import { SIZES, type Glow, type Mark, type Marks, type TextSize } from '../diary/types'
 
 const KINDS: { key: Mark; name: string; keys: string; Icon: LucideIcon }[] = [
   { key: 'bold', name: 'Bold', keys: 'Ctrl+B', Icon: Bold },
@@ -23,6 +23,25 @@ export interface MarkProps {
   glow: Glow
   onMark: (kind: Mark) => void
   onGlow: (glow: Glow) => void
+  size: () => TextSize | undefined
+  onSize: (size: TextSize | undefined) => void
+  onStep: (by: 1 | -1) => void
+}
+
+const SIZE_NAMES = ['Small', 'Normal', 'Large', 'Heading']
+
+/** Every size to write in, shown as large as it is. */
+export function SizeRow({ size, onSize }: MarkProps) {
+  const now = size()
+  return (
+    <div className="pen-row quarters sizes" role="group" aria-label="Text size">
+      {SIZES.map((s, i) => (
+        <button key={SIZE_NAMES[i]} aria-label={`${SIZE_NAMES[i]} text`} title={SIZE_NAMES[i]} aria-pressed={now === s} onClick={() => onSize(s)}>
+          <span className={`hand-neat${s ? ` size-${s}` : ''}`}>A</span>
+        </button>
+      ))}
+    </div>
+  )
 }
 
 export function MarkButtons({ marks, glow, onMark }: MarkProps) {
@@ -50,7 +69,7 @@ export function GlowRow({ marks, onGlow }: MarkProps) {
   )
 }
 
-const WIDTH = 184
+const WIDTH = 274
 /** With the highlight colours showing. */
 const TALL = 92
 
@@ -112,6 +131,12 @@ export function Emphasis(props: MarkProps) {
     <div className={`emphasis${spot.top === undefined ? ' is-above' : ''}`} role="toolbar" aria-label="Make the words stand out" style={spot} onMouseDown={(e) => e.preventDefault()}>
       <div className="pen-row">
         <MarkButtons {...props} />
+        <button aria-label="Smaller" title="Smaller (Ctrl+Shift+<)" onClick={() => props.onStep(-1)}>
+          <AArrowDown aria-hidden="true" />
+        </button>
+        <button aria-label="Larger" title="Larger (Ctrl+Shift+>)" onClick={() => props.onStep(1)}>
+          <AArrowUp aria-hidden="true" />
+        </button>
       </div>
       <GlowRow {...props} />
     </div>

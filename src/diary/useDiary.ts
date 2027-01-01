@@ -1,12 +1,14 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { blankDay, isBlankDay, todayKey } from './day'
 import { onDayChangedElsewhere, readDates, readDay, writeDay } from './store'
-import type { Bookmark, CoverKey, Day, Glow, HandKey, Haste, InkKey, Nib, Rubber } from './types'
+import type { Bookmark, CoverKey, Day, Glow, HandKey, Haste, InkKey, Nib, Rubber, TextSize } from './types'
 
 export interface Prefs {
   cover: CoverKey
   hand: HandKey
   ink: InkKey
+  /** Missing means the normal size. */
+  size?: TextSize
   haste: Haste
   sound: boolean
   glow: Glow
