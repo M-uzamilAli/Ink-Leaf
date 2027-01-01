@@ -1,16 +1,26 @@
 import { Download, Upload } from 'lucide-react'
 import { useRef, useState } from 'react'
 import { restoreBackup, saveBackup } from '../diary/backup'
-import type { CoverKey } from '../diary/types'
+import type { CoverKey, HandKey, Haste } from '../diary/types'
 import { Sheet } from './Sheet'
 
 const COVERS: { key: CoverKey; name: string }[] = [
   { key: 'rose', name: 'Rose and olive' },
   { key: 'persimmon', name: 'Persimmon and teal' },
 ]
+const HASTES: { key: Haste; name: string }[] = [
+  { key: 'off', name: 'Off' },
+  { key: 'light', name: 'Light' },
+  { key: 'natural', name: 'Natural' },
+  { key: 'strong', name: 'Strong' },
+]
+
 interface Props {
   cover: CoverKey
   onCover: (c: CoverKey) => void
+  hand: HandKey
+  haste: Haste
+  onHaste: (h: Haste) => void
   beforeBackup: () => Promise<boolean>
   onRestored: () => void
   onClose: () => void
@@ -18,7 +28,7 @@ interface Props {
 
 const days = (n: number) => `${n} ${n === 1 ? 'day' : 'days'}`
 
-export function Settings({ cover, onCover, beforeBackup, onRestored, onClose }: Props) {
+export function Settings({ cover, onCover, hand, haste, onHaste, beforeBackup, onRestored, onClose }: Props) {
   const file = useRef<HTMLInputElement>(null)
   const [message, setMessage] = useState('')
   const [busy, setBusy] = useState(false)
@@ -34,7 +44,7 @@ export function Settings({ cover, onCover, beforeBackup, onRestored, onClose }: 
   }
 
   return (
-    <Sheet title="Cover and backup" onClose={onClose}>
+    <Sheet title="Settings" onClose={onClose}>
       <fieldset>
         <legend>Cover</legend>
         <div className="choices two">
@@ -43,6 +53,20 @@ export function Settings({ cover, onCover, beforeBackup, onRestored, onClose }: 
               <input type="radio" name="cover" checked={cover === c.key} onChange={() => onCover(c.key)} />
               <span className="mini-book" data-cover={c.key} aria-hidden="true" />
               {c.name}
+            </label>
+          ))}
+        </div>
+      </fieldset>
+      <fieldset>
+        <legend>When you type fast</legend>
+        <div className="choices two">
+          {HASTES.map((h) => (
+            <label key={h.key} className="choice">
+              <input type="radio" name="haste" checked={haste === h.key} onChange={() => onHaste(h.key)} />
+              <span data-haste={h.key} aria-hidden="true">
+                <span className={`haste-sample pace-2 hand-${hand}`}>in a rush</span>
+              </span>
+              {h.name}
             </label>
           ))}
         </div>

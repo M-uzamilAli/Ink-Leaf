@@ -8,6 +8,8 @@ export interface Pen {
 }
 /** How hurriedly words were typed: 1 is brisk, 2 is rushed. */
 export type Pace = 1 | 2
+/** How strongly hurried words show it. Only changes how they look, never where they sit. */
+export type Haste = 'off' | 'light' | 'natural' | 'strong'
 /** The next `n` characters, and the pen that wrote them. */
 export interface Run extends Pen {
   n: number

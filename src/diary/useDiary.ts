@@ -1,16 +1,17 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { blankDay, isBlankDay, todayKey } from './day'
 import { onDayChangedElsewhere, readDates, readDay, writeDay } from './store'
-import type { CoverKey, Day, HandKey, InkKey } from './types'
+import type { CoverKey, Day, HandKey, Haste, InkKey } from './types'
 
 export interface Prefs {
   cover: CoverKey
   hand: HandKey
   ink: InkKey
+  haste: Haste
 }
 
 const PREFS = 'ink-leaf-prefs'
-const DEFAULTS: Prefs = { cover: 'rose', hand: 'neat', ink: 'ink' }
+const DEFAULTS: Prefs = { cover: 'rose', hand: 'neat', ink: 'ink', haste: 'natural' }
 
 function readPrefs(): Prefs {
   try {

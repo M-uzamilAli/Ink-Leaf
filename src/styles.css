@@ -441,17 +441,49 @@ footer {
 .writing span {
   line-height: 0;
 }
-/* A hurried pen leans, runs its letters on and presses less. */
-.writing .pace-1 {
-  filter: url(#brisk);
-  letter-spacing: 0.3px;
-  opacity: 0.92;
+/* A hurried pen leans and presses less. None of this takes more room, so changing it never moves a word. */
+:root,
+[data-haste='natural'] {
+  --brisk: url(#sway-5);
+  --brisk-ink: 0.92;
+  --brisk-lean: normal;
+  --rushed: url(#sway-9);
+  --rushed-ink: 0.84;
+  --rushed-lean: oblique;
 }
-.writing .pace-2 {
-  filter: url(#rushed);
-  font-style: oblique;
-  letter-spacing: 0.7px;
-  opacity: 0.84;
+[data-haste='off'] {
+  --brisk: none;
+  --brisk-ink: 1;
+  --brisk-lean: normal;
+  --rushed: none;
+  --rushed-ink: 1;
+  --rushed-lean: normal;
+}
+[data-haste='light'] {
+  --brisk: none;
+  --brisk-ink: 0.96;
+  --brisk-lean: normal;
+  --rushed: url(#sway-5);
+  --rushed-ink: 0.9;
+  --rushed-lean: normal;
+}
+[data-haste='strong'] {
+  --brisk: url(#sway-9);
+  --brisk-ink: 0.86;
+  --brisk-lean: oblique;
+  --rushed: url(#sway-13);
+  --rushed-ink: 0.76;
+  --rushed-lean: oblique;
+}
+.pace-1 {
+  filter: var(--brisk);
+  opacity: var(--brisk-ink);
+  font-style: var(--brisk-lean);
+}
+.pace-2 {
+  filter: var(--rushed);
+  opacity: var(--rushed-ink);
+  font-style: var(--rushed-lean);
 }
 .writing .gap {
   float: left;
@@ -887,6 +919,11 @@ footer {
 .choice input {
   position: absolute;
   opacity: 0;
+}
+.haste-sample {
+  font-size: 25px;
+  line-height: 33px;
+  font-weight: 400;
 }
 .mini-book {
   width: calc(100% - 16px);

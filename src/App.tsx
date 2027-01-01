@@ -80,6 +80,8 @@ export function App() {
       ?.setAttribute('content', getComputedStyle(document.documentElement).getPropertyValue('--cover').trim())
   }, [prefs.cover])
 
+  useEffect(() => void (document.documentElement.dataset.haste = prefs.haste), [prefs.haste])
+
   useEffect(() => {
     const narrow = matchMedia(NARROW)
     const update = () => setSingle(narrow.matches)
@@ -424,14 +426,12 @@ export function App() {
           <feComposite in="bent" in2="flow" operator="in" />
         </filter>
         {/* The faster the hand, the less each letter keeps its shape. */}
-        <filter id="brisk" x="-5%" y="-30%" width="110%" height="160%">
-          <feTurbulence type="fractalNoise" baseFrequency="0.03 0.05" numOctaves="1" seed="11" />
-          <feDisplacementMap in="SourceGraphic" scale="5" xChannelSelector="R" yChannelSelector="G" />
-        </filter>
-        <filter id="rushed" x="-5%" y="-30%" width="110%" height="160%">
-          <feTurbulence type="fractalNoise" baseFrequency="0.035 0.06" numOctaves="1" seed="5" />
-          <feDisplacementMap in="SourceGraphic" scale="9" xChannelSelector="R" yChannelSelector="G" />
-        </filter>
+        {[5, 9, 13].map((sway) => (
+          <filter key={sway} id={`sway-${sway}`} x="-5%" y="-30%" width="110%" height="160%">
+            <feTurbulence type="fractalNoise" baseFrequency="0.035 0.06" numOctaves="1" seed="5" />
+            <feDisplacementMap in="SourceGraphic" scale={sway} xChannelSelector="R" yChannelSelector="G" />
+          </filter>
+        ))}
       </svg>
 
       <footer inert={!open}>
@@ -481,7 +481,7 @@ export function App() {
         <button aria-label="Find a day" title="Find a day" onClick={() => setSheet('days')}>
           <CalendarDays aria-hidden="true" />
         </button>
-        <button aria-label="Cover and backup" title="Cover and backup" onClick={() => setSheet('settings')}>
+        <button aria-label="Settings" title="Settings" onClick={() => setSheet('settings')}>
           <Settings2 aria-hidden="true" />
         </button>
         <button className="close-diary" aria-label="Close the diary" title="Close the diary" onClick={() => void closeCover()}>
@@ -513,6 +513,9 @@ export function App() {
         <Settings
           cover={prefs.cover}
           onCover={(c) => setPrefs({ cover: c })}
+          hand={prefs.hand}
+          haste={prefs.haste}
+          onHaste={(h) => setPrefs({ haste: h })}
           beforeBackup={flush}
           onRestored={() => void Promise.all([refreshDates(), load(day.date).then(show)])}
           onClose={() => setSheet(null)}
