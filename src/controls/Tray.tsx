@@ -218,7 +218,6 @@ export function Tray({ tool, nib, shape, pen, canUndo, onTool, onNib, onShape, r
       {TOOLS.map(({ key, name, Icon }) => (
         <div key={key} className="well" ref={open === key ? well : undefined}>
           <button
-            className={choices[key] ? 'has-choices' : undefined}
             aria-label={name}
             title={key === tool && choices[key] ? `${name}: press for choices` : name}
             aria-pressed={tool === key}
@@ -246,7 +245,7 @@ export function Tray({ tool, nib, shape, pen, canUndo, onTool, onNib, onShape, r
         }}
       />
       <div className="well" ref={open === 'inks' ? well : undefined}>
-        <button className="ink-pot" aria-label="Ink colour" title="Ink colour" aria-expanded={open === 'inks'} onClick={(e) => toggle('inks', e.detail)}>
+        <button aria-label="Ink colour" title="Ink colour" aria-expanded={open === 'inks'} onClick={(e) => toggle('inks', e.detail)}>
           <span className={`drop ink-${pen.ink}`} />
         </button>
         {open === 'inks' ? (
@@ -270,15 +269,12 @@ export function Tray({ tool, nib, shape, pen, canUndo, onTool, onNib, onShape, r
           </div>
         ) : null}
       </div>
-      {/* Keeps its place when empty so the other tools never shift. */}
-      <button
-        aria-label="Undo"
-        title="Undo"
-        style={{ visibility: canUndo ? 'visible' : 'hidden' }}
-        onClick={onUndo}
-      >
-        <Undo2 aria-hidden="true" />
-      </button>
+      {/* Last, so the other tools never shift when it comes or goes. */}
+      {canUndo ? (
+        <button aria-label="Undo" title="Undo" onClick={onUndo}>
+          <Undo2 aria-hidden="true" />
+        </button>
+      ) : null}
     </div>
   )
 }

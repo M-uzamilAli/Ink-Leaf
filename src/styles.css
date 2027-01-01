@@ -112,42 +112,45 @@ svg.lucide {
   height: 0;
 }
 
-/* Desk: the book takes the full height, and the tools stay in thin strips beside it. */
+/* Desk: the book takes the full height, and leaves just enough beside it for a thin strip of tools. */
 .desk {
+  position: relative;
   height: 100%;
-  display: grid;
-  grid-template: 'tools book places' minmax(0, 1fr) / 44px minmax(0, 1fr) 44px;
-  gap: 4px;
-  padding: 8px 4px;
+  padding: 8px 42px;
   background: var(--desk);
   transition: background-color 0.4s;
 }
 main {
-  grid-area: book;
-  min-width: 0;
-  min-height: 0;
-}
-footer {
-  grid-area: tools;
-  /* Keeps the ink choices above the book. */
-  position: relative;
-  z-index: 2;
-  display: grid;
-  align-items: center;
+  height: 100%;
 }
 .rail {
+  position: absolute;
+  /* Keeps the choices above the book. */
+  z-index: 2;
+  /* Measured for six tools, so undo is added below without moving them. */
+  top: calc(var(--book-y) + var(--book-h) / 2 - 114px);
   display: flex;
   flex-direction: column;
-  color: var(--on-desk);
+  color: var(--ink);
   transition: opacity 0.35s;
 }
+/* A slip of paper, thinner than the room there is to press. */
+.rail::before {
+  content: '';
+  position: absolute;
+  z-index: -1;
+  inset: 0 8px;
+  background: var(--paper);
+  border-radius: 14px;
+}
+.tools {
+  left: calc(var(--book-x) - 43px);
+  /* A double tap is for the tools, not for zooming in. */
+  touch-action: manipulation;
+}
 .places {
-  grid-area: places;
+  left: calc(var(--book-x) + var(--book-w) - 1px);
 }
-.close-diary {
-  margin-top: auto;
-}
-.rail button,
 .pens button {
   width: 44px;
   height: 44px;
@@ -155,25 +158,49 @@ footer {
   place-items: center;
   border-radius: 50%;
 }
-.rail button:hover {
-  background: color-mix(in srgb, var(--on-desk) 14%, transparent);
+.pens button:hover {
+  background: color-mix(in srgb, var(--ink) 10%, transparent);
 }
-.rail button[aria-pressed='true'] {
+.rail > button,
+.well > button {
   position: relative;
+  width: 44px;
+  height: 38px;
+  display: grid;
+  place-items: center;
+  color: color-mix(in srgb, var(--ink) 68%, var(--paper));
+  transition: color 0.16s;
+}
+.rail > button:hover,
+.well > button:hover,
+.well > button[aria-expanded='true'],
+.well > button[aria-pressed='true'] {
   color: var(--ink);
 }
-.rail button[aria-pressed='true']::before {
+.rail > button svg,
+.well > button svg.lucide {
+  width: 18px;
+  height: 18px;
+}
+.well > button > .drop {
+  width: 12px;
+  height: 12px;
+}
+/* The tool in hand has a small mark beside it, and nothing more. */
+.well > button[aria-pressed='true']::after {
   content: '';
   position: absolute;
-  z-index: -1;
-  inset: 5px;
-  border-radius: 50%;
-  background: var(--paper);
+  left: 10px;
+  width: 2px;
+  height: 14px;
+  background: var(--ribbon);
+  border-radius: 1px;
 }
-.tools {
-  isolation: isolate;
-  /* A double tap is for the tools, not for zooming in. */
-  touch-action: manipulation;
+.rail > button:focus-visible,
+.well > button:focus-visible {
+  outline: 2px solid var(--ribbon);
+  outline-offset: -3px;
+  border-radius: 12px;
 }
 .is-closed .rail,
 .is-opening .rail,
@@ -181,26 +208,17 @@ footer {
   opacity: 0;
 }
 .is-writing .rail:not(:focus-within) {
-  opacity: 0.25;
+  opacity: 0.35;
 }
 
 /* A tool, or the ink, with the choices that belong to it. */
 .well {
   position: relative;
 }
-/* A small corner on the tool in hand: press it again for its choices. */
-.has-choices[aria-pressed='true']::after {
-  content: '';
-  position: absolute;
-  right: 11px;
-  bottom: 11px;
-  border: 2.5px solid;
-  border-color: transparent currentColor currentColor transparent;
-}
 .pens {
   position: absolute;
   z-index: 5;
-  left: 48px;
+  left: 46px;
   top: 50%;
   translate: 0 -50%;
   width: max-content;
@@ -302,9 +320,6 @@ footer {
 .pen-row button {
   position: relative;
 }
-.rail .pens button[aria-pressed='true']::before {
-  display: none;
-}
 .pen-row button[aria-pressed='true'] {
   box-shadow: inset 0 0 0 2px var(--ink);
 }
@@ -332,14 +347,6 @@ footer {
   background: currentColor;
   border-radius: 2px 50% 50% 50%;
   rotate: 45deg;
-}
-/* A paper rim, so every ink shows on the desk without looking like the tool in hand. */
-.ink-pot .drop {
-  box-shadow: 0 0 0 2.5px var(--paper);
-}
-.rail > button svg,
-.well > button svg.lucide {
-  stroke-width: 2.25;
 }
 .quarters {
   display: grid;
@@ -1185,9 +1192,10 @@ footer {
   opacity: 0.25;
 }
 /* The book is drawn small on a phone; the tag stays big enough to read and press. */
+/* It sits below the tools that hang from the book. */
 .is-single .ribbon-put {
-  left: 58px;
-  top: 700px;
+  left: 20px;
+  top: 768px;
   transform: scale(1.6);
   transform-origin: 0 0;
 }
@@ -1644,41 +1652,66 @@ footer {
   text-decoration: underline;
 }
 
+/* No room beside the book: the strips lie under it, on both sides of the ribbon. */
 @media (max-width: 759px) {
   .desk {
-    grid-template: 'book book' minmax(0, 1fr) 'tools places' auto / auto auto;
-    justify-content: space-between;
-    gap: 4px 0;
-    padding: 4px;
+    padding: 4px 4px 42px;
   }
   .rail {
+    --key: clamp(30px, calc((var(--book-w) / 2 - 20px) / 7), 42px);
+    top: calc(var(--book-y) + var(--book-h));
     flex-direction: row;
   }
-  /* All nine buttons stay in one row, even on a small phone. */
-  .rail > button,
-  .well > button {
-    width: clamp(36px, calc((100vw - 10px) / 9), 44px);
+  .rail::before {
+    inset: 8px 0;
   }
-  .rail button[aria-pressed='true']::before {
-    inset: 0;
-    margin: auto;
-    width: 34px;
-    height: 34px;
+  .tools {
+    left: calc(var(--book-x) + 8px);
   }
   .places {
-    justify-self: end;
+    left: auto;
+    right: calc(100% - var(--book-x) - var(--book-w) + 8px);
   }
   .close-diary {
     display: none !important;
+  }
+  .rail > button,
+  .well > button {
+    width: var(--key);
+    height: 44px;
+  }
+  .well > button[aria-pressed='true']::after {
+    left: calc(50% - 7px);
+    bottom: 10px;
+    width: 14px;
+    height: 2px;
   }
   .well {
     position: static;
   }
   .pens {
-    left: 8px;
+    left: 0;
     top: auto;
-    bottom: 52px;
+    bottom: calc(100% + 8px);
     translate: none;
+  }
+}
+/* One page at a time: the ribbon hangs at the left, so the tools start beside it and the rest lies above the book. */
+@media (max-width: 559px) {
+  .desk {
+    padding: 42px 4px 58px;
+  }
+  .rail {
+    --key: clamp(30px, calc((var(--book-w) - 46px) / 7), 42px);
+  }
+  .tools {
+    left: calc(var(--book-x) + 38px);
+  }
+  .pens {
+    left: -30px;
+  }
+  .places {
+    top: calc(var(--book-y) - 44px);
   }
 }
 @media (prefers-reduced-motion: reduce) {

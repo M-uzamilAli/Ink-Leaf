@@ -52,7 +52,14 @@ export function Book({ cover, title, onOpen, ribbon, ...spread }: Props) {
       const room = Math.min(el.clientWidth / width, el.clientHeight / (HEIGHT + RIBBON), 1.7)
       // Whole screen pixels per ruled line, so every line on the page looks equally thick.
       const dots = LINE * devicePixelRatio
-      setScale(Math.max(1, Math.floor(room * dots)) / dots)
+      const scale = Math.max(1, Math.floor(room * dots)) / dots
+      setScale(scale)
+      // The tools lie right beside the book, so they need to know where its edges are.
+      const box = el.getBoundingClientRect()
+      const [w, h] = [width * scale, HEIGHT * scale]
+      const edges = { x: box.left + (box.width - w) / 2, y: box.top + (box.height - h - RIBBON * scale) / 2, w, h }
+      const desk = el.closest<HTMLElement>('.desk')!
+      for (const [name, v] of Object.entries(edges)) desk.style.setProperty(`--book-${name}`, `${v}px`)
     }
     fit()
     const watch = new ResizeObserver(fit)
