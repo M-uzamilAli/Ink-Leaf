@@ -1,4 +1,4 @@
-import type { Day, PageData, Pen, Run } from './types'
+import type { Day, Mark, Marks, PageData, Pen, Run } from './types'
 
 /** Text in which every stretch remembers the pen it was written with. */
 export interface Styled {
@@ -10,7 +10,10 @@ export interface Styled {
 /** A pen, and how it was used. */
 type Stroke = Omit<Run, 'n'>
 
-const samePen = (a: Stroke, b: Stroke) => a.ink === b.ink && a.hand === b.hand && a.pace === b.pace && a.apart === b.apart
+export const MARKS: Mark[] = ['bold', 'under', 'glow', 'strike']
+const EXTRAS = [...MARKS, 'pace', 'apart', 'rubbed'] as const
+
+const samePen = (a: Stroke, b: Stroke) => a.ink === b.ink && a.hand === b.hand && EXTRAS.every((k) => (a[k] || undefined) === (b[k] || undefined))
 
 /** Joins neighbours written with the same pen and drops empty stretches. */
 function tidy(runs: Run[]): Run[] {
@@ -26,7 +29,7 @@ function tidy(runs: Run[]): Run[] {
 
 export const written = (text: string, pen: Stroke): Styled => ({
   text,
-  runs: text ? [{ n: text.length, ink: pen.ink, hand: pen.hand, ...(pen.pace && { pace: pen.pace }), ...(pen.apart && { apart: true }) }] : [],
+  runs: text ? [{ n: text.length, ink: pen.ink, hand: pen.hand, ...Object.fromEntries(EXTRAS.filter((k) => pen[k]).map((k) => [k, pen[k]])) }] : [],
 })
 
 /** Pages from before each word kept its own pen use the day's. */
@@ -51,8 +54,22 @@ export const join = (...parts: Styled[]): Styled => ({
   runs: tidy(parts.flatMap((p) => p.runs)),
 })
 
-export const replace = (s: Styled, from: number, to: number, text: string, pen: Pen) =>
-  join(part(s, 0, from), written(text, pen), part(s, to))
+/** The marks that every chosen word already has. */
+export const marksOf = (s: Styled, from: number, to: number): Marks => {
+  const { runs } = part(s, from, to)
+  return Object.fromEntries(MARKS.map((m) => [m, runs.length > 0 && runs.every((r) => r[m])]))
+}
+
+/** Writing in the middle of bold words is bold too. */
+function marksAround(s: Styled, from: number, to: number): Marks {
+  if (!from || to >= s.text.length) return {}
+  const before = part(s, from - 1, from).runs[0]
+  const after = part(s, to, to + 1).runs[0]
+  return Object.fromEntries(MARKS.filter((m) => before[m] && after[m]).map((m) => [m, true]))
+}
+
+export const replace = (s: Styled, from: number, to: number, text: string, pen: Pen & Marks) =>
+  join(part(s, 0, from), written(text, { ...pen, ...marksAround(s, from, to) }), part(s, to))
 
 /** Goes over words already written with another ink or handwriting. */
 export function rewrite(s: Styled, from: number, to: number, change: Partial<Stroke>): Styled {
@@ -60,8 +77,14 @@ export function rewrite(s: Styled, from: number, to: number, change: Partial<Str
   return join(part(s, 0, from), { ...middle, runs: middle.runs.map((r) => ({ ...r, ...change })) }, part(s, to))
 }
 
+/** Splits letters off into stretches of their own, marked as rubbed out. They keep their room until the eraser lifts. */
+export function veil(s: Styled, letters: Set<number>): Styled {
+  let at = 0
+  return { ...s, runs: tidy(s.runs.flatMap((r) => Array.from({ length: r.n }, () => ({ ...r, n: 1, rubbed: letters.has(at++) || undefined })))) }
+}
+
 /** Works out what changed when a keyboard edits the page by itself, as phone and Chinese keyboards do. */
-export function catchUp(old: Styled, now: string, pen: Pen): Styled {
+export function catchUp(old: Styled, now: string, pen: Pen & Marks): Styled {
   let start = 0
   while (start < old.text.length && start < now.length && old.text[start] === now[start]) start++
   let end = 0

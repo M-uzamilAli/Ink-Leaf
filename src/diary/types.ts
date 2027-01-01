@@ -6,16 +6,21 @@ export interface Pen {
   ink: InkKey
   hand: HandKey
 }
+/** Ways to make words stand out. */
+export type Mark = 'bold' | 'under' | 'glow' | 'strike'
+export type Marks = Partial<Record<Mark, boolean>>
 /** How hurriedly words were typed: 1 is brisk, 2 is rushed. */
 export type Pace = 1 | 2
 /** How strongly hurried words show it. Only changes how they look, never where they sit. */
 export type Haste = 'off' | 'light' | 'natural' | 'strong'
 /** The next `n` characters, and the pen that wrote them. */
-export interface Run extends Pen {
+export interface Run extends Pen, Marks {
   n: number
   pace?: Pace
   /** Line breaks left empty on purpose, so what is written below them keeps its place. */
   apart?: boolean
+  /** Under the eraser right now. Never saved. */
+  rubbed?: boolean
 }
 export type CoverKey = 'rose' | 'persimmon'
 export type Tool = 'write' | 'pen' | 'eraser'
@@ -31,6 +36,8 @@ export interface Stroke {
   /** True when the pen reported its own pressure. */
   pressed: boolean
   points: Point[]
+  /** Paths the eraser took over this line. */
+  rubs?: [number, number][][]
 }
 
 export interface Photo {

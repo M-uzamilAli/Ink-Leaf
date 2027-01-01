@@ -1,6 +1,7 @@
 import { Eraser, ImagePlus, Pen, Type, Undo2, type LucideIcon } from 'lucide-react'
 import { useEffect, useRef, useState } from 'react'
-import type { HandKey, InkKey, Nib, Pen as PenChoice, Tool } from '../diary/types'
+import type { HandKey, InkKey, Mark, Marks, Nib, Pen as PenChoice, Tool } from '../diary/types'
+import { MarkButtons } from './Emphasis'
 
 const TOOLS: { key: Tool; name: string; Icon: LucideIcon }[] = [
   { key: 'write', name: 'Write', Icon: Type },
@@ -34,11 +35,13 @@ interface Props {
   onTool: (t: Tool) => void
   onNib: (n: Nib) => void
   onPen: (change: Partial<PenChoice>) => void
+  marks: () => Marks
+  onMark: (kind: Mark) => void
   onPhotos: (files: File[]) => void
   onUndo: () => void
 }
 
-export function Tray({ tool, nib, pen, canUndo, onTool, onNib, onPen, onPhotos, onUndo }: Props) {
+export function Tray({ tool, nib, pen, canUndo, onTool, onNib, onPen, marks, onMark, onPhotos, onUndo }: Props) {
   const file = useRef<HTMLInputElement>(null)
   const well = useRef<HTMLDivElement>(null)
   const [inksOpen, setInksOpen] = useState(false)
@@ -114,13 +117,18 @@ export function Tray({ tool, nib, pen, canUndo, onTool, onNib, onPen, onPhotos, 
                 ))}
               </div>
             ) : (
-              <div className="pen-row hands" role="group" aria-label="Handwriting">
-                {HANDS.map((h) => (
-                  <button key={h.key} aria-label={h.name} title={h.name} aria-pressed={pen.hand === h.key} onClick={() => onPen({ hand: h.key })}>
-                    <span className={`hand-${h.key} ink-${pen.ink}`}>Dear diary</span>
-                  </button>
-                ))}
-              </div>
+              <>
+                <div className="pen-row" role="group" aria-label="Make words stand out">
+                  <MarkButtons marks={marks} onMark={onMark} />
+                </div>
+                <div className="pen-row hands" role="group" aria-label="Handwriting">
+                  {HANDS.map((h) => (
+                    <button key={h.key} aria-label={h.name} title={h.name} aria-pressed={pen.hand === h.key} onClick={() => onPen({ hand: h.key })}>
+                      <span className={`hand-${h.key} ink-${pen.ink}`}>Dear diary</span>
+                    </button>
+                  ))}
+                </div>
+              </>
             )}
           </div>
         ) : null}

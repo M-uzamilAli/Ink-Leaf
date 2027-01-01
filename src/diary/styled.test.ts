@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { blankPage } from './day'
-import { catchUp, join, part, replace, rewrite, styledOf, written } from './styled'
+import { catchUp, join, marksOf, part, replace, rewrite, styledOf, written } from './styled'
 import type { Pen } from './types'
 
 const dark: Pen = { ink: 'ink', hand: 'neat' }
@@ -33,5 +33,18 @@ describe('words keep the pen they were written with', () => {
     expect(s.text).toBe('I am happy')
     expect(s.runs[0]).toEqual({ n: 5, ...dark })
     expect(s.runs.reduce((t, r) => t + r.n, 0)).toBe(10)
+  })
+})
+
+describe('words that stand out', () => {
+  const bold = rewrite(written('one two three', dark), 4, 7, { bold: true })
+  it('marks only the chosen words', () => {
+    expect(marksOf(bold, 4, 7).bold).toBe(true)
+    expect(marksOf(bold, 3, 7).bold).toBe(false)
+  })
+  it('joins up again when the mark is taken off', () => expect(rewrite(bold, 4, 7, { bold: undefined }).runs).toHaveLength(1))
+  it('writes bold inside a bold word, and plain after it', () => {
+    expect(marksOf(replace(bold, 5, 5, 'x', dark), 4, 8).bold).toBe(true)
+    expect(marksOf(replace(bold, 7, 7, 'x', dark), 7, 8).bold).toBe(false)
   })
 })

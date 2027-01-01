@@ -1,7 +1,7 @@
-import { memo, useEffect, useState } from 'react'
+import { memo, useEffect, useId, useMemo, useState } from 'react'
 import { acrossX } from '../diary/place'
 import { PAGE_W, type Day, type Photo, type Stroke } from '../diary/types'
-import { inkPath } from './ink'
+import { boundsOf, inkPath, RUBBER } from './ink'
 import { PhotoPiece } from './PhotoPiece'
 
 export interface ThingActions {
@@ -13,9 +13,33 @@ export interface ThingActions {
   onRemove: (id: string) => void
 }
 
-const InkStroke = memo(({ stroke, shift }: { stroke: Stroke; shift: number }) => (
-  <path className={`ink-${stroke.ink}`} d={inkPath(stroke)} transform={shift ? `translate(${shift})` : undefined} />
-))
+/** Where the eraser went, the line lets the paper show. */
+const Rubbed = ({ id, stroke }: { id: string; stroke: Stroke }) => {
+  const area = boundsOf(stroke)
+  return (
+    <mask id={id} maskUnits="userSpaceOnUse" {...area}>
+      <rect {...area} fill="#fff" />
+      {stroke.rubs!.map((path, i) => (
+        <polyline key={i} points={path.join(' ')} fill="none" stroke="#000" strokeWidth={RUBBER * 2} strokeLinecap="round" strokeLinejoin="round" />
+      ))}
+    </mask>
+  )
+}
+
+const InkStroke = memo(({ stroke, shift }: { stroke: Stroke; shift: number }) => {
+  const id = `rubbed-${useId().replace(/\W/g, '')}`
+  // Worked out again only when the line itself changes, not on every move of the eraser.
+  const { points, size, pressed } = stroke
+  const d = useMemo(() => inkPath({ points, size, pressed }), [points, size, pressed])
+  const line = <path className={`ink-${stroke.ink}`} d={d} transform={shift ? `translate(${shift})` : undefined} mask={stroke.rubs && `url(#${id})`} />
+  if (!stroke.rubs) return line
+  return (
+    <>
+      <Rubbed id={id} stroke={stroke} />
+      {line}
+    </>
+  )
+})
 
 /**
  * Photos and drawings for two facing pages, on one surface over both, so nothing stops at the spine.

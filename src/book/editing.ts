@@ -1,5 +1,6 @@
-import type { Styled } from '../diary/styled'
+import { MARKS, type Styled } from '../diary/styled'
 import type { Gap } from './around'
+import type { Letter } from './rub'
 
 /**
  * Puts the text on the page, one element for each stretch written with the same pen.
@@ -17,7 +18,7 @@ export function paintText(el: HTMLElement, { text, runs }: Styled, gaps: Gap[]) 
   })
   for (const r of runs) {
     const span = document.createElement('span')
-    span.className = `ink-${r.ink} hand-${r.hand}${r.pace ? ` pace-${r.pace}` : ''}`
+    span.className = `ink-${r.ink} hand-${r.hand}${r.pace ? ` pace-${r.pace}` : ''}${MARKS.map((m) => (r[m] ? ` mark-${m}` : '')).join('')}${r.rubbed ? ' rubbed' : ''}`
     span.textContent = text.slice(at, at + r.n)
     at += r.n
     parts.push(span)
@@ -59,4 +60,25 @@ export function select(el: HTMLElement, from: number, to = from) {
   const s = getSelection()
   if (!s) return
   s.setBaseAndExtent(...place(el, from), ...place(el, to))
+}
+
+const graphemes = new Intl.Segmenter(undefined, { granularity: 'grapheme' })
+
+/** Every visible letter and where it sits on the screen. */
+export function lettersOn(el: HTMLElement): Letter[] {
+  const out: Letter[] = []
+  const range = document.createRange()
+  const walk = document.createTreeWalker(el, NodeFilter.SHOW_TEXT)
+  let start = 0
+  for (let node = walk.nextNode() as Text | null; node; node = walk.nextNode() as Text | null) {
+    for (const { segment, index } of graphemes.segment(node.data)) {
+      if (!segment.trim()) continue
+      range.setStart(node, index)
+      range.setEnd(node, index + segment.length)
+      const box = range.getBoundingClientRect()
+      out.push({ at: start + index, n: segment.length, left: box.left, right: box.right, middle: (box.top + box.bottom) / 2 })
+    }
+    start += node.length
+  }
+  return out
 }

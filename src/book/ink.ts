@@ -31,3 +31,45 @@ function distance(px: number, py: number, a: Point, b: Point) {
 
 export const touchesStroke = (s: Stroke, x: number, y: number, reach = 9) =>
   s.points.some((p, i) => distance(x, y, p, s.points[i + 1] ?? p) <= reach + s.size / 2)
+
+/** Half the width of the eraser. */
+export const RUBBER = 10
+
+/** Rubs along a short path. What lies under it is no longer drawn; the rest of the line keeps its exact shape. */
+export function rubStroke(s: Stroke, from: readonly [number, number], to: readonly [number, number]): Stroke {
+  const steps = Math.max(1, Math.ceil(Math.hypot(to[0] - from[0], to[1] - from[1]) / 4))
+  const near = Array.from({ length: steps + 1 }, (_, i) => i / steps).some((t) =>
+    touchesStroke(s, from[0] + (to[0] - from[0]) * t, from[1] + (to[1] - from[1]) * t, RUBBER),
+  )
+  if (!near) return s
+  const round = (p: readonly [number, number]): [number, number] => [Math.round(p[0] * 10) / 10, Math.round(p[1] * 10) / 10]
+  const a = round(from)
+  const b = round(to)
+  const rubs = s.rubs ?? []
+  const end = rubs.at(-1)?.at(-1)
+  // Carries on the same path while the eraser stays down.
+  if (end && end[0] === a[0] && end[1] === a[1]) return { ...s, rubs: [...rubs.slice(0, -1), [...rubs.at(-1)!, b]] }
+  return { ...s, rubs: [...rubs, [a, b]] }
+}
+
+/** True once the eraser has been over the whole line. */
+export function isGone({ points, size, rubs }: Stroke) {
+  if (!rubs) return false
+  const reach = RUBBER - size * 0.4
+  const rubbed = (x: number, y: number) => rubs.some((path) => path.some((p, i) => distance(x, y, [...p, 0], [...(path[i + 1] ?? p), 0]) <= reach))
+  return points.every(([x, y], i) => {
+    const [nx, ny] = points[i + 1] ?? [x, y]
+    const steps = Math.max(1, Math.ceil(Math.hypot(nx - x, ny - y) / 3))
+    for (let k = 0; k < steps; k++) if (!rubbed(x + ((nx - x) * k) / steps, y + ((ny - y) * k) / steps)) return false
+    return true
+  })
+}
+
+/** The area a line covers, with room for its thickness. */
+export function boundsOf({ points, size }: Stroke) {
+  const xs = points.map((p) => p[0])
+  const ys = points.map((p) => p[1])
+  const x = Math.min(...xs) - size
+  const y = Math.min(...ys) - size
+  return { x, y, width: Math.max(...xs) + size - x, height: Math.max(...ys) + size - y }
+}

@@ -4,20 +4,22 @@ import { Book, type CoverState } from './book/Book'
 import { flowAround, gapsOn, sameGaps } from './book/around'
 import { flowText, type Fits } from './book/flow'
 import { holdBelow } from './book/hold'
-import { loadHands, pageFits, spotAfter } from './book/measure'
+import { loadHands, pageFits, spaceWidth, spotAfter } from './book/measure'
 import { importPhoto } from './book/photos'
 import type { SpreadTools } from './book/Spread'
 import type { CaretRequest } from './book/Writing'
+import { rubOut } from './book/rub'
 import { playSound, type Sound } from './book/sound'
 import { calm, useTurn, type Direction, type View } from './book/useTurn'
+import { Emphasis } from './controls/Emphasis'
 import { FindDay } from './controls/FindDay'
 import { Settings } from './controls/Settings'
 import { Tray } from './controls/Tray'
 import { blankPage, isBlankDay, isBlankPage, todayKey } from './diary/day'
 import { placePhoto } from './diary/place'
-import { rewrite, styledOf, withStyled, type Styled } from './diary/styled'
+import { marksOf, rewrite, styledOf, withStyled, type Styled } from './diary/styled'
 import { clearUnusedPhotos } from './diary/store'
-import type { Day, Nib, PageData, Pen, Photo, Tool } from './diary/types'
+import type { Day, Mark, Marks, Nib, PageData, Pen, Photo, Tool } from './diary/types'
 import { useDiary } from './diary/useDiary'
 
 const OPEN_MS = 1100
@@ -52,6 +54,10 @@ const settled = (day: Day): Day => {
   return withStyled(day, blankPage, words.reduce((all, _, i) => flowText(all, i, 0, fits).pages, words))
 }
 
+/** Which way to make words stand out these keys ask for. */
+const shortcut = (e: KeyboardEvent): Mark | undefined =>
+  (e.shiftKey ? { h: 'glow', x: 'strike' } as const : { b: 'bold', u: 'under' } as const)[e.key.toLowerCase() as never]
+
 export function App() {
   const diary = useDiary()
   const { day, current, dates, prefs, setPrefs, show, edit, flush, refreshDates } = diary
@@ -70,6 +76,9 @@ export function App() {
   const [history, setHistory] = useState<PageData[][]>([])
   const [undone, setUndone] = useState<PageData[][]>([])
   const lastTyped = useRef(0)
+  /** How the next words will stand out. */
+  const [marks, setMarks] = useState<Marks>({})
+  const markRef = useRef<(kind: Mark) => void>(() => undefined)
   /** The words last chosen on a page, which a newly picked pen goes over. */
   const chosen = useRef({ page: 0, from: 0, to: 0 })
   const activePage = useRef(0)
@@ -338,6 +347,7 @@ export function App() {
       else if (e.key === 'Escape' && tool !== 'write') setTool('write')
       else if ((e.ctrlKey || e.metaKey) && !typing && e.key.toLowerCase() === 'z') (e.shiftKey ? redo : undo)()
       else if (e.ctrlKey && !typing && e.key.toLowerCase() === 'y') redo()
+      else if ((e.ctrlKey || e.metaKey) && !typing && tool === 'write' && shortcut(e)) markRef.current(shortcut(e)!)
       else return
       e.preventDefault()
     }
@@ -353,7 +363,7 @@ export function App() {
   const pageTools = useMemo(
     () => ({
       typing: tool === 'write',
-      pen: { ink, hand },
+      pen: { ink, hand, ...marks },
       onText,
       onSelect: (index: number, from: number, to: number) => void (chosen.current = { page: index, from, to }),
       onBackToPrevious: (index: number) => {
@@ -363,7 +373,22 @@ export function App() {
       },
       onFocusPage: (index: number) => void (activePage.current = index),
     }),
-    [current, hand, ink, onText, single, tool],
+    [current, hand, ink, marks, onText, single, tool],
+  )
+  const onRubOut = useCallback(
+    (letters: Map<number, Set<number>>, undoable: boolean) => {
+      if (undoable) remember()
+      lastTyped.current = 0
+      const now = current.current
+      const pages = now.pages.map((p, i) => {
+        const text = styledOf(p, now)
+        const gone = letters.get(i)
+        const gaps = gapsOn(now.pages, i)
+        return gone ? rubOut(text, gone, (s) => spotAfter(s, gaps), spaceWidth) : text
+      })
+      edit((d) => withStyled(d, blankPage, pages))
+    },
+    [current, edit, remember],
   )
   const pickedUp = useRef<PageData[]>([])
   const thingActions = useMemo(
@@ -386,6 +411,7 @@ export function App() {
     caret,
     things: thingActions,
     onPages,
+    onRubOut,
     onDropFiles: (index, files, x, y) => void addPhotos(index, files, x, y),
   }
 
@@ -393,17 +419,50 @@ export function App() {
   const pickPen = (change: Partial<Pen>) => {
     setPrefs(change)
     if (tool !== 'write') return
+    restyle(change)
+  }
+
+  /** The words selected on the open pages, if any. */
+  const selection = () => {
     const { page: index, from, to } = chosen.current
     const target = current.current.pages[index]
     const visible = index >= first && index < first + perView
-    if (!target || !visible || from === to || to > target.text.length) return
+    if (tool !== 'write' || !target || !visible || from === to || to > target.text.length || !target.text.slice(from, to).trim()) return null
+    return { index, from, to, text: styledOf(target, current.current) }
+  }
+
+  const restyle = (change: Partial<Pen & Marks>) => {
+    const words = selection()
+    if (!words) return
+    const { index, from, to, text } = words
     remember()
     lastTyped.current = 0
-    const old = styledOf(target, current.current)
+    // Spaces caught at either end of the selection stay plain.
+    const inner = text.text.slice(from, to)
+    const a = from + inner.length - inner.trimStart().length
+    const b = from + inner.trimEnd().length
     const gaps = gapsOn(current.current.pages, index)
-    const next = holdBelow(old, rewrite(old, from, to, change), old.text.length - to, (s) => spotAfter(s, gaps).row)
+    const next = holdBelow(text, rewrite(text, a, b, change), text.text.length - b, (s) => spotAfter(s, gaps).row)
     putText(index, next, from, to)
   }
+
+  const marksNow = (): Marks => {
+    const words = selection()
+    if (!words) return marks
+    const { text } = words.text
+    let { from, to } = words
+    while (!text[from].trim()) from++
+    while (!text[to - 1].trim()) to--
+    return marksOf(words.text, from, to)
+  }
+
+  /** Marks the selected words. With none selected, what you write next is marked. */
+  const mark = (kind: Mark) => {
+    const on = !marksNow()[kind]
+    if (selection()) restyle({ [kind]: on || undefined })
+    else setMarks((m) => ({ ...m, [kind]: on }))
+  }
+  markRef.current = mark
 
   const closeCover = async () => {
     if (!(await flush())) return notSaved()
@@ -456,6 +515,8 @@ export function App() {
           }}
           onNib={setNib}
           onPen={pickPen}
+          marks={marksNow}
+          onMark={mark}
           onPhotos={(files) => void addPhotos(Math.min(Math.max(activePage.current, first), first + perView - 1), files)}
           onUndo={undo}
         />
@@ -486,6 +547,8 @@ export function App() {
           }
         />
       </main>
+
+      {open && !sheet && tool === 'write' ? <Emphasis marks={marksNow} onMark={mark} /> : null}
 
       <nav className="rail places" aria-label="Diary" inert={!open}>
         <button aria-label="Find a day" title="Find a day" onClick={() => setSheet('days')}>

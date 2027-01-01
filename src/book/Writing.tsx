@@ -1,7 +1,7 @@
-import { useEffect, useLayoutEffect, useRef, useState } from 'react'
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { flushSync } from 'react-dom'
-import { catchUp, join, part, replace, written, type Styled } from '../diary/styled'
-import type { HandKey, Pen } from '../diary/types'
+import { catchUp, join, part, replace, veil, written, type Styled } from '../diary/styled'
+import type { HandKey, Marks, Pen } from '../diary/types'
 import type { Gap } from './around'
 import { offsetAt, paintText, select, selectionIn } from './editing'
 import { holdBelow } from './hold'
@@ -14,7 +14,7 @@ const LAST_ROW = 15
 export interface WritingTools {
   typing: boolean
   /** The pen in your hand: new words are written with it. */
-  pen: Pen
+  pen: Pen & Marks
   onText: (page: number, text: Styled, caret: number) => void
   /** Remembers which words are chosen, so a pen picked from the tray can go over them. */
   onSelect: (page: number, from: number, to: number) => void
@@ -37,6 +37,8 @@ interface Props {
   hint?: string
   hintHand: HandKey
   caret?: CaretRequest | null
+  /** Letters under the eraser, hidden until it lifts. */
+  rubbed?: Set<number>
   tools?: WritingTools
 }
 
@@ -54,14 +56,15 @@ interface Opening {
  * The browser never edits it directly: each edit is worked out on our own copy of the text and painted back,
  * which is what lets every word keep its own ink and handwriting.
  */
-export function Writing({ index, text: page, gaps, hint, hintHand, caret, tools }: Props) {
+export function Writing({ index, text: page, gaps, hint, hintHand, caret, rubbed, tools }: Props) {
   const root = useRef<HTMLDivElement>(null)
   const painted = useRef<{ text: Styled; gaps: Gap[] } | null>(null)
   const composing = useRef(false)
   const typing = !!tools?.typing
   const [opening, setOpening] = useState<Opening | null>(null)
   const open = opening?.from === page ? opening : null
-  const text = open?.text ?? page
+  const shown = useMemo(() => (rubbed?.size ? veil(page, rubbed) : page), [page, rubbed])
+  const text = open?.text ?? shown
   const feel = useRef(rhythm())
   const now = useRef({ index, page, text, gaps, tools, open })
   now.current = { index, page, text, gaps, tools, open }
@@ -157,55 +160,79 @@ export function Writing({ index, text: page, gaps, hint, hintHand, caret, tools 
     }
     const selected = () => {
       const at = selectionIn(el)
-      if (at && !now.current.open) now.current.tools!.onSelect(now.current.index, ...at)
+      if (!at) return
+      // In freshly opened room there are no words yet, so none are chosen any more.
+      if (now.current.open) now.current.tools!.onSelect(now.current.index, 0, 0)
+      else now.current.tools!.onSelect(now.current.index, ...at)
     }
 
+    /** The place between letters nearest to the pointer, even from out in the margin. */
+    const nearest = (e: MouseEvent) => {
+      const box = el.getBoundingClientRect()
+      const x = Math.max(box.left + 1, Math.min(box.right - 1, e.clientX))
+      const y = Math.max(box.top + 1, Math.min(box.bottom - 1, e.clientY))
+      const near = document.caretPositionFromPoint?.(x, y)
+      return near && el.contains(near.offsetNode) ? offsetAt(el, near.offsetNode, near.offset) : now.current.page.text.length
+    }
     /** Lets you write anywhere on the paper: lines and spaces are added up to where you pressed. */
-    const openAt = (e: MouseEvent) => {
+    const openingAt = (e: MouseEvent, near: number): Opening | null => {
       const { page: old, gaps, tools: t } = now.current
+      const pen = { ink: t!.pen.ink, hand: t!.pen.hand }
       const box = el.getBoundingClientRect()
       const scale = box.width / el.offsetWidth
       const x = (e.clientX - box.left) / scale
       const row = Math.max(0, Math.min(LAST_ROW, Math.floor((e.clientY - box.top) / scale / ROW)))
       const end = old.text.length
-      const at = row > spotAfter(old, gaps).row ? end : selectionIn(el)?.[1]
+      const at = row > spotAfter(old, gaps).row ? end : near
       // Inside a line there are letters to go between already.
-      if (at === undefined || (at < end && old.text[at] !== '\n')) return
+      if (at < end && old.text[at] !== '\n') return null
       let before = part(old, 0, at)
       let spot = spotAfter(before, gaps)
       while (at === end && spot.row < row) {
-        const longer = join(before, written('\n', { ...t!.pen, apart: true }))
+        const longer = join(before, written('\n', { ...pen, apart: true }))
         if (!pageFits(longer, gaps)) break
         before = longer
         spot = spotAfter(before, gaps)
       }
       const ahead = getComputedStyle(el).direction === 'rtl' ? spot.x - x : x - spot.x
-      const spaces = spot.row === row ? Math.round(ahead / spaceWidth(t!.pen)) : 0
-      if (spaces > 1) before = join(before, written(' '.repeat(spaces), t!.pen))
-      if (before.text.length === at) return select(el, at)
-      setOpening({ from: old, text: join(before, part(old, at)), at: before.text.length, back: at })
+      const spaces = spot.row === row ? Math.round(ahead / spaceWidth(pen)) : 0
+      if (spaces > 1) before = join(before, written(' '.repeat(spaces), pen))
+      if (before.text.length === at) return null
+      return { from: old, text: join(before, part(old, at)), at: before.text.length, back: at }
     }
     const paper = el.parentElement!
-    const onText = (e: MouseEvent) => el.contains(e.target as Node)
+    /** All of it happens as the mouse goes down, so the cursor is only ever seen where you pressed. */
     const press = (e: MouseEvent) => {
       if (e.button) return
-      // Closed first, so the browser places the cursor among the real words.
-      if (now.current.open && e.detail === 1) flushSync(() => setOpening(null))
-      if (!onText(e)) e.preventDefault()
-    }
-    const click = (e: MouseEvent) => {
-      if (e.detail > 1) return
-      if (!onText(e)) {
-        const box = el.getBoundingClientRect()
-        const x = Math.max(box.left + 1, Math.min(box.right - 1, e.clientX))
-        const y = Math.max(box.top + 1, Math.min(box.bottom - 1, e.clientY))
-        const near = document.caretPositionFromPoint?.(x, y)
-        const at = near && el.contains(near.offsetNode) ? offsetAt(el, near.offsetNode, near.offset) : now.current.page.text.length
-        el.focus({ preventScroll: true })
-        select(el, at)
+      const onText = el.contains(e.target as Node)
+      if (e.detail > 1 || e.shiftKey) {
+        if (now.current.open || !onText) e.preventDefault()
+        return
       }
-      const at = selectionIn(el)
-      if (!at || at[0] === at[1]) openAt(e)
+      // Closed first, so the nearest place is found among the real words.
+      if (now.current.open) flushSync(() => setOpening(null))
+      const near = nearest(e)
+      const next = openingAt(e, near)
+      // Among letters the browser knows best where the cursor goes.
+      if (!next && onText) return
+      e.preventDefault()
+      el.focus({ preventScroll: true })
+      if (next) flushSync(() => setOpening(next))
+      else select(el, near)
+
+      // Pulling from an empty place still selects words.
+      const pull = (m: MouseEvent) => {
+        if (!(m.buttons & 1)) return drop()
+        if (Math.hypot(m.clientX - e.clientX, m.clientY - e.clientY) < 5) return
+        if (now.current.open) flushSync(() => setOpening(null))
+        select(el, near, nearest(m))
+      }
+      const drop = () => {
+        removeEventListener('mousemove', pull)
+        removeEventListener('mouseup', drop)
+      }
+      addEventListener('mousemove', pull)
+      addEventListener('mouseup', drop)
     }
     const leave = () => setOpening(null)
 
@@ -217,7 +244,6 @@ export function Writing({ index, text: page, gaps, hint, hintHand, caret, tools 
     el.addEventListener('cut', cut)
     el.addEventListener('blur', leave)
     paper.addEventListener('mousedown', press)
-    paper.addEventListener('click', click)
     document.addEventListener('selectionchange', selected)
     return () => {
       el.removeEventListener('beforeinput', beforeInput)
@@ -228,7 +254,6 @@ export function Writing({ index, text: page, gaps, hint, hintHand, caret, tools 
       el.removeEventListener('cut', cut)
       el.removeEventListener('blur', leave)
       paper.removeEventListener('mousedown', press)
-      paper.removeEventListener('click', click)
       document.removeEventListener('selectionchange', selected)
     }
   }, [typing])

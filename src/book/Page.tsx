@@ -13,12 +13,13 @@ interface Props {
   left?: number
   hint?: string
   caret?: CaretRequest | null
+  rubbed?: Set<number>
   /** Without these it is a still picture, used while a sheet is turning. */
   tools?: WritingTools
 }
 
 /** One side of a sheet of paper, with its date and typed text. */
-export const Page = memo(function Page({ day, index, left = 0, hint, caret, tools }: Props) {
+export const Page = memo(function Page({ day, index, left = 0, hint, caret, rubbed, tools }: Props) {
   const page = day.pages[index]
   const { ink, hand } = day
   const text = useMemo(() => page && styledOf(page, { ink, hand }), [page, ink, hand])
@@ -33,7 +34,7 @@ export const Page = memo(function Page({ day, index, left = 0, hint, caret, tool
       <header className={`page-head hand-${hand}`}>
         {isLeft ? <h1>{longDate(day.date)}</h1> : <span>{fromKey(day.date).getFullYear()}</span>}
       </header>
-      <Writing index={index} text={text} gaps={gaps} hint={hint} hintHand={hand} caret={caret} tools={tools} />
+      <Writing index={index} text={text} gaps={gaps} hint={hint} hintHand={hand} caret={caret} rubbed={rubbed} tools={tools} />
       <span className="page-number">{index + 1}</span>
       {tools ? null : <Things day={day} page={index} />}
     </section>

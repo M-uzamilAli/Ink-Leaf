@@ -11,6 +11,7 @@
   --blue: #2a4b8d;
   --plum: #6d2f63;
   --umber: #8a4f1d;
+  --marker: #f6d265;
 }
 [data-cover='persimmon'] {
   --desk: #c9652f;
@@ -22,6 +23,7 @@
   --ink: #16383a;
   --ribbon: #b23a1c;
   --umber: #7f4a14;
+  --marker: #9fd3bd;
 }
 /* At night the room dims; the paper stays paper. */
 @media (prefers-color-scheme: dark) {
@@ -181,6 +183,44 @@ footer {
   color: var(--ink);
   border-radius: 26px;
   box-shadow: 0 4px 14px rgb(60 20 10 / 0.3);
+}
+/* Comes up beside selected words. */
+.emphasis {
+  position: fixed;
+  z-index: 6;
+  display: flex;
+  padding: 2px;
+  background: var(--paper);
+  color: var(--ink);
+  border-radius: 24px;
+  box-shadow: 0 4px 14px rgb(60 20 10 / 0.3);
+  animation: come-up 0.14s ease-out;
+}
+@keyframes come-up {
+  from {
+    opacity: 0;
+    translate: 0 4px;
+  }
+}
+.emphasis button {
+  width: 45px;
+  height: 44px;
+  display: grid;
+  place-items: center;
+  border-radius: 22px;
+}
+.emphasis button:hover {
+  background: color-mix(in srgb, var(--ink) 10%, transparent);
+}
+.emphasis button[aria-pressed='true'] {
+  background: color-mix(in srgb, var(--ink) 20%, transparent);
+}
+.emphasis button:focus-visible {
+  outline: 3px solid var(--ribbon);
+}
+.emphasis svg {
+  width: 20px;
+  height: 20px;
 }
 .pen-row {
   display: flex;
@@ -489,6 +529,26 @@ footer {
   opacity: var(--rushed-ink);
   font-style: var(--rushed-lean);
 }
+/* Pressing harder, a stroke underneath, a marker, a line through. None of them takes more room. */
+.mark-bold {
+  -webkit-text-stroke: 1px currentColor;
+}
+.mark-under {
+  text-decoration: underline 1.6px;
+  text-underline-offset: 4px;
+}
+.mark-strike {
+  text-decoration: line-through 1.6px;
+}
+.mark-under.mark-strike {
+  text-decoration-line: underline line-through;
+}
+.mark-glow {
+  background: linear-gradient(transparent 18%, var(--marker) 18% 84%, transparent 84%);
+}
+.writing .rubbed {
+  visibility: hidden;
+}
 .writing .gap {
   float: left;
   clear: left;
@@ -525,7 +585,11 @@ footer {
 }
 .tool-eraser,
 .tool-eraser * {
-  cursor: cell;
+  /* An eraser held over the page; its lower corner is what rubs. */
+  cursor:
+    url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='36' height='36'%3E%3Cg transform='rotate(45 18 18)' stroke='%2334371a' stroke-width='1.5' stroke-linejoin='round'%3E%3Cpath d='M11 3h14v18H11z' fill='%23fffaf2'/%3E%3Cpath d='M11 21h14v7a4 4 0 0 1-4 4h-6a4 4 0 0 1-4-4z' fill='%23e58a94'/%3E%3C/g%3E%3C/svg%3E")
+      10 26,
+    cell;
 }
 .ink {
   position: absolute;

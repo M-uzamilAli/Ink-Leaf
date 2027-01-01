@@ -4,7 +4,8 @@ import { newId } from '../diary/day'
 import { acrossX } from '../diary/place'
 import { PAGE_W, type Day, type InkKey, type Nib, type PageData, type Point, type Stroke, type Tool } from '../diary/types'
 import type { Vec } from './fold'
-import { inkPath, touchesStroke } from './ink'
+import { lettersOn } from './editing'
+import { inkPath, isGone, RUBBER, rubStroke } from './ink'
 import { Page } from './Page'
 import { Things, type ThingActions } from './Things'
 import type { Direction, Turner } from './useTurn'
@@ -18,6 +19,8 @@ export interface SpreadTools {
   caret: CaretRequest | null
   things: ThingActions
   onPages: (change: (pages: PageData[]) => PageData[], undoable: boolean) => void
+  /** Takes letters off the pages they are on. */
+  onRubOut: (letters: Map<number, Set<number>>, undoable: boolean) => void
   onDropFiles: (page: number, files: File[], x: number, y: number) => void
 }
 
@@ -43,6 +46,7 @@ let stylusSeen = false
 export function Spread({ day, page, single, tools, turner, hints, back, forward, addsPages }: Props) {
   const root = useRef<HTMLDivElement>(null)
   const [live, setLive] = useState<Omit<Stroke, 'id'> | null>(null)
+  const [rubbed, setRubbed] = useState<Map<number, Set<number>> | null>(null)
   const { tool } = tools
   const first = single ? page : page & ~1
   const width = single ? PAGE_W : 2 * PAGE_W
@@ -114,33 +118,74 @@ export function Spread({ day, page, single, tools, turner, hints, back, forward,
     )
   }
 
+  /** Lines lose the part under the eraser at once. Letters vanish one by one, and leave the page when the eraser lifts. */
   const erase = (e: PointerEvent) => {
     let last = at(e)
     let touched = false
-    /** Checks the whole path since the last report, so a fast flick can't jump over a line. */
+    let drawn = false
+    const words = [...root.current!.querySelectorAll<HTMLElement>('[data-page] .writing')].map((el) => ({
+      page: Number(el.closest<HTMLElement>('[data-page]')!.dataset.page),
+      gone: new Set<number>(),
+      letters: lettersOn(el).map((l) => {
+        const [left, middle] = at({ clientX: l.left, clientY: l.middle })
+        return { ...l, left, middle, right: at({ clientX: l.right, clientY: 0 })[0] }
+      }),
+    }))
+    /** Checks the whole path since the last report, so a fast flick can't jump over anything. */
     const rub = (to: Vec) => {
-      const steps = Math.max(1, Math.ceil(Math.hypot(to[0] - last[0], to[1] - last[1]) / 6))
-      const path = Array.from({ length: steps }, (_, i) => {
-        const t = (i + 1) / steps
-        return [last[0] + (to[0] - last[0]) * t, last[1] + (to[1] - last[1]) * t] as const
-      })
+      const from = last
       last = to
-      let hit = false
       tools.onPages((all) => {
+        let hit = false
         const next = all.map((p, i) => {
           if (i >> 1 !== first >> 1) return p
-          const strokes = p.strokes.filter((s) => !path.some(([x, y]) => touchesStroke(s, x - acrossX(i, 0), y)))
-          if (strokes.length === p.strokes.length) return p
+          const shift = acrossX(i, 0)
+          const strokes = p.strokes.map((s) => rubStroke(s, [from[0] - shift, from[1]], [to[0] - shift, to[1]]))
+          if (strokes.every((s, n) => s === p.strokes[n])) return p
           hit = true
           return { ...p, strokes }
         })
-        return hit ? next : all
+        // Undo steps back to just before the eraser came down.
+        if (!hit) return all
+        drawn = true
+        return next
       }, !touched)
-      // Undo steps back to just before the first line this stroke of the eraser removed.
-      touched ||= hit
+      touched ||= drawn
+      const steps = Math.max(1, Math.ceil(Math.hypot(to[0] - from[0], to[1] - from[1]) / 4))
+      let found = false
+      for (const { letters, gone } of words)
+        for (const l of letters) {
+          if (gone.has(l.at)) continue
+          for (let k = 0; k <= steps; k++) {
+            const x = from[0] + ((to[0] - from[0]) * k) / steps
+            const y = from[1] + ((to[1] - from[1]) * k) / steps
+            if (x < l.left - 3 || x > l.right + 3 || Math.abs(y - l.middle) > RUBBER + 2) continue
+            for (let n = 0; n < l.n; n++) gone.add(l.at + n)
+            found = true
+            break
+          }
+        }
+      if (found) setRubbed(new Map(words.map((w) => [w.page, new Set(w.gone)])))
     }
     rub(last)
-    track(e, (ev) => rub(at(ev)), () => undefined)
+    track(
+      e,
+      (ev) => {
+        const to = at(ev)
+        if (Math.hypot(to[0] - last[0], to[1] - last[1]) >= 1.5) rub(to)
+      },
+      () => {
+        if (drawn) {
+          tools.onPages((all) => {
+            const next = all.map((p) => (p.strokes.some(isGone) ? { ...p, strokes: p.strokes.filter((s) => !isGone(s)) } : p))
+            return next.some((p, i) => p !== all[i]) ? next : all
+          }, false)
+        }
+        const rubbedOut = words.filter((w) => w.gone.size)
+        if (rubbedOut.length) tools.onRubOut(new Map(rubbedOut.map((w) => [w.page, w.gone])), !touched)
+        setRubbed(null)
+      },
+    )
   }
 
   const onPointerDown = (e: PointerEvent<HTMLDivElement>) => {
@@ -205,8 +250,8 @@ export function Spread({ day, page, single, tools, turner, hints, back, forward,
         tools.onDropFiles(index, files, x - acrossX(index, 0), y)
       }}
     >
-      <Page key={day.date + first} day={day} index={first} hint={hints?.[first % 2]} caret={tools.caret} tools={tools.page} />
-      {single ? null : <Page key={day.date + (first + 1)} day={day} index={first + 1} left={PAGE_W} hint={hints?.[1]} caret={tools.caret} tools={tools.page} />}
+      <Page key={day.date + first} day={day} index={first} hint={hints?.[first % 2]} caret={tools.caret} rubbed={rubbed?.get(first)} tools={tools.page} />
+      {single ? null : <Page key={day.date + (first + 1)} day={day} index={first + 1} left={PAGE_W} hint={hints?.[1]} caret={tools.caret} rubbed={rubbed?.get(first + 1)} tools={tools.page} />}
       {back ? <div className="edge back" {...edge(-1)} /> : null}
       {forward ? <div className="edge forward" {...edge(1)} /> : null}
       <Things key={`things ${day.date} ${first >> 1}`} day={day} page={first} actions={tools.things} />
