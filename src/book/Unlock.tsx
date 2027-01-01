@@ -166,7 +166,7 @@ export function Unlock({ onTry, onFree, onForgot, onBack, onSound, single, handl
         </svg>
       </div>
       <form className="unlock-words" onSubmit={(e) => void turnKey(e)}>
-        <div className="unlock-line">
+        <div className={`unlock-line${problem ? ' is-wrong' : ''}`}>
           <input
             ref={field}
             type={shown ? 'text' : 'password'}
@@ -183,15 +183,13 @@ export function Unlock({ onTry, onFree, onForgot, onBack, onSound, single, handl
             enterKeyHint="go"
           />
           {words ? (
-            <>
-              <button type="button" aria-label={shown ? 'Hide the password' : 'Show the password'} aria-pressed={shown} onClick={() => setShown(!shown)}>
-                {shown ? <EyeOff aria-hidden="true" /> : <Eye aria-hidden="true" />}
-              </button>
-              <button aria-label="Unlock">
-                <ArrowRight aria-hidden="true" />
-              </button>
-            </>
+            <button type="button" className="show-words" aria-label={shown ? 'Hide the password' : 'Show the password'} aria-pressed={shown} onClick={() => setShown(!shown)}>
+              {shown ? <EyeOff aria-hidden="true" /> : <Eye aria-hidden="true" />}
+            </button>
           ) : null}
+          <button className="turn-key" aria-label="Unlock" disabled={!words}>
+            <ArrowRight aria-hidden="true" />
+          </button>
         </div>
         <p role="alert">{problem}</p>
         {/* Offered once it is needed. */}
