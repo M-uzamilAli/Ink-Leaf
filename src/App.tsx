@@ -200,8 +200,8 @@ export function App() {
 
   const audible = prefs.sound
   const onSound = useCallback(
-    (sound: Sound, seconds?: number) => {
-      if (audible) playSound(sound, seconds)
+    (sound: Sound, seconds?: number, strength?: number) => {
+      if (audible) playSound(sound, seconds, strength)
     },
     [audible],
   )
@@ -451,6 +451,7 @@ export function App() {
     things: thingActions,
     onPages,
     onRubOut,
+    onSound,
     onDropFiles: (index, files, x, y) => void addPhotos(index, files, x, y),
   }
 

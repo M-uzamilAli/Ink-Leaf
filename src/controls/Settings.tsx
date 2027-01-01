@@ -77,7 +77,7 @@ export function Settings({ cover, onCover, hand, haste, onHaste, sound, onSound,
         <legend>Sound</legend>
         <label className="tick">
           <input type="checkbox" checked={sound} onChange={(e) => onSound(e.target.checked)} />
-          Pages, photos and closing the diary
+          Pages, photos, erasing and closing the diary
         </label>
       </fieldset>
       <section aria-labelledby="backup">

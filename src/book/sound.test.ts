@@ -4,7 +4,7 @@ import { partsOf, type Sound } from './sound'
 const RATE = 44100
 const loudness = (s: Float32Array) => Math.sqrt(s.reduce((n, x) => n + x * x, 0) / s.length)
 
-it.each<Sound>(['lift', 'turn', 'drop', 'close', 'photo'])('%s is quiet, and starts and ends without a click', (sound) => {
+it.each<Sound>(['lift', 'turn', 'drop', 'close', 'photo', 'rub', 'whisk'])('%s is quiet, and starts and ends without a click', (sound) => {
   for (const { samples, volume } of partsOf(sound, RATE, 0.6)) {
     expect(samples.every(Number.isFinite)).toBe(true)
     expect(samples.reduce((m, x) => Math.max(m, Math.abs(x)), 0)).toBeCloseTo(1)

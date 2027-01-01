@@ -1,5 +1,5 @@
-/** Page picked up, page turned, page put back, cover set down, photo laid on the page. */
-export type Sound = 'lift' | 'turn' | 'drop' | 'close' | 'photo'
+/** Page picked up, page turned, page put back, cover set down, photo laid on the page, eraser rubbing, something whisked away whole. */
+export type Sound = 'lift' | 'turn' | 'drop' | 'close' | 'photo' | 'rub' | 'whisk'
 
 const TAU = 2 * Math.PI
 
@@ -62,6 +62,35 @@ export function pat(rate: number, seconds: number, pitch: number) {
   return level(out)
 }
 
+/**
+ * One short rub of an eraser. Rubber grips and slips many times a second, which gives it its soft burr.
+ * It swells and fades evenly, so rubs that overlap by half run together into one.
+ */
+export function rub(rate: number, seconds: number) {
+  const out = new Float32Array(Math.ceil(rate * seconds))
+  const pole = (hz: number) => 1 - Math.exp((-TAU * hz) / rate)
+  const soften = pole(850 + 250 * Math.random())
+  const thin = pole(260)
+  const drift = pole(12)
+  let grip = TAU * Math.random()
+  let pace = 0
+  let a = 0
+  let b = 0
+  let low = 0
+  for (let i = 0; i < out.length; i++) {
+    pace += (Math.random() * 2 - 1 - pace) * drift
+    grip += (TAU * (62 + 500 * pace)) / rate
+    a += (Math.random() * 2 - 1 - a) * soften
+    b += (a - b) * soften
+    low += (b - low) * thin
+    out[i] = (b - low) * (1 + 0.45 * Math.sin(grip)) * Math.sin((Math.PI * i) / (out.length - 1)) ** 2
+  }
+  return level(out)
+}
+
+/** How long one rub of the eraser sounds. */
+export const RUB_S = 0.18
+
 interface Part {
   samples: Float32Array
   volume: number
@@ -78,6 +107,13 @@ export function partsOf(sound: Sound, rate: number, seconds: number): Part[] {
       { samples: paper(rate, 0.2, 0.4, 0.5), volume: 0.016, after: 0 },
       { samples: pat(rate, 0.2, 170), volume: 0.06, after: 0.05 },
     ]
+  if (sound === 'rub') return [{ samples: rub(rate, RUB_S), volume: 0.05, after: 0 }]
+  // A quick breath, and a light tap where it was.
+  if (sound === 'whisk')
+    return [
+      { samples: paper(rate, 0.2, 0.3, 0.3), volume: 0.035, after: 0 },
+      { samples: pat(rate, 0.13, 300 + 60 * Math.random()), volume: 0.045, after: 0.02 },
+    ]
   // The cover slows down before it lands, a little ahead of the very end.
   const land = seconds * 0.84
   const touch = { samples: pat(rate, 0.36, 95), volume: 0.13, after: land }
@@ -88,7 +124,8 @@ const QUIET_MS = 4000
 let speaker: AudioContext | null = null
 let rest = 0
 
-export function playSound(sound: Sound, seconds = 0) {
+/** `strength` makes it softer, from 1 down to 0. */
+export function playSound(sound: Sound, seconds = 0, strength = 1) {
   // Browsers stay silent until the first press. Without this, a sound could wait and surprise someone later.
   if (navigator.userActivation?.hasBeenActive === false) return
   try {
@@ -98,7 +135,7 @@ export function playSound(sound: Sound, seconds = 0) {
       const buffer = out.createBuffer(1, samples.length, out.sampleRate)
       buffer.getChannelData(0).set(samples)
       const source = new AudioBufferSourceNode(out, { buffer })
-      source.connect(new GainNode(out, { gain: volume })).connect(out.destination)
+      source.connect(new GainNode(out, { gain: volume * strength })).connect(out.destination)
       source.start(out.currentTime + after)
     }
     // Lets go of the speakers between sounds, so an open diary does not use up the battery.

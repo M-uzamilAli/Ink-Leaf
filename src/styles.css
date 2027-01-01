@@ -194,7 +194,9 @@ footer {
   left: 48px;
   top: 50%;
   translate: 0 -50%;
-  padding: 4px;
+  display: grid;
+  gap: 10px;
+  padding: 12px;
   background: var(--paper);
   color: var(--ink);
   border-radius: 26px;
@@ -275,6 +277,13 @@ footer {
 .pen-row {
   display: flex;
 }
+.pens .pen-row {
+  justify-content: space-between;
+  gap: 6px;
+}
+.pens .pen-row.glows {
+  justify-content: center;
+}
 .pen-row.hands {
   display: grid;
   grid-template-columns: 1fr 1fr;
@@ -316,6 +325,7 @@ footer {
 .quarters {
   display: grid;
   grid-template-columns: repeat(4, 1fr);
+  gap: 6px;
 }
 .rail .quarters button {
   width: 100%;
@@ -324,9 +334,8 @@ footer {
 }
 .thickness {
   align-items: center;
-  gap: 8px;
   height: 44px;
-  padding: 0 14px 0 10px;
+  padding: 0 8px;
 }
 .thickness input {
   flex: 1;

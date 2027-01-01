@@ -11,6 +11,7 @@ import { InkLine } from './InkLine'
 import { Page } from './Page'
 import { shapePoints, wavy } from './shapes'
 import { Things, type ThingActions } from './Things'
+import { RUB_S, type Sound } from './sound'
 import type { Direction, Turner } from './useTurn'
 import type { CaretRequest, WritingTools } from './Writing'
 
@@ -26,6 +27,7 @@ export interface SpreadTools {
   onPages: (change: (pages: PageData[]) => PageData[], undoable: boolean) => void
   /** Takes letters off the pages they are on. */
   onRubOut: (letters: Map<number, Set<number>>, undoable: boolean) => void
+  onSound: (sound: Sound, seconds?: number, strength?: number) => void
   onDropFiles: (page: number, files: File[], x: number, y: number) => void
 }
 
@@ -152,6 +154,7 @@ export function Spread({ day, page, single, tools, turner, hints, back, forward,
     let last = at(e)
     let touched = false
     let drawn = false
+    let heard = 0
     const pagesOfWords = takes === 'drawings' ? [] : [...root.current!.querySelectorAll<HTMLElement>('[data-page] .writing')]
     const words = pagesOfWords.map((el) => ({
       page: Number(el.closest<HTMLElement>('[data-page]')!.dataset.page),
@@ -161,10 +164,18 @@ export function Spread({ day, page, single, tools, turner, hints, back, forward,
         return { ...l, left, middle, right: at({ clientX: l.right, clientY: 0 })[0] }
       }),
     }))
+    /** Rubbing is heard for as long as the hand moves, and louder when it moves fast. Taking something whole is heard once. */
+    const sound = (kind: 'rub' | 'whisk', strength?: number) => {
+      const now = performance.now()
+      if (now - heard < (RUB_S * 1000) / 2) return
+      heard = now
+      tools.onSound(kind, 0, strength)
+    }
     /** Checks the whole path since the last report, so a fast flick can't jump over anything. */
     const rub = (to: Vec) => {
       const from = last
       last = to
+      let taken = false
       tools.onPages((all) => {
         let hit = false
         const next = all.map((p, i) => {
@@ -179,6 +190,7 @@ export function Spread({ day, page, single, tools, turner, hints, back, forward,
         // Undo steps back to just before the eraser came down.
         if (!hit) return all
         drawn = true
+        taken = true
         return next
       }, !touched)
       touched ||= drawn
@@ -200,14 +212,21 @@ export function Spread({ day, page, single, tools, turner, hints, back, forward,
             break
           }
         }
+      if (whole && (taken || found)) sound('whisk')
       if (found) setRubbed(new Map(words.map((w) => [w.page, new Set(w.gone)])))
     }
     rub(last)
+    let moved = performance.now()
     track(
       e,
       (ev) => {
         const to = at(ev)
-        if (Math.hypot(to[0] - last[0], to[1] - last[1]) >= 1.5) rub(to)
+        const far = Math.hypot(to[0] - last[0], to[1] - last[1])
+        if (far < 1.5) return
+        const now = performance.now()
+        if (!whole) sound('rub', Math.min(1, 0.3 + (0.45 * far) / Math.max(4, now - moved)))
+        moved = now
+        rub(to)
       },
       () => {
         if (drawn) {
