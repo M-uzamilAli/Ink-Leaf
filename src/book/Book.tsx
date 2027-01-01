@@ -1,5 +1,6 @@
-import { useLayoutEffect, useRef, useState, type ComponentProps, type ReactNode } from 'react'
+import { useLayoutEffect, useRef, useState, type ComponentProps, type MouseEvent, type ReactNode } from 'react'
 import { BookmarkPlus } from 'lucide-react'
+import { Cloth } from './Cloth'
 import { Leaf } from './Leaf'
 import { BlankPage, Page } from './Page'
 import { Spread } from './Spread'
@@ -13,8 +14,8 @@ const RIBBON = 26
 const LINE = 33
 
 export interface Ribbon {
-  /** It lies between the pages that are open. */
-  here: boolean
+  /** Whether it lies between the pages that show this one. */
+  liesAt: (date: string, page: number) => boolean
   /** The page it marks, in words. Null when it marks none. */
   place: string | null
   onPut: () => void
@@ -32,10 +33,14 @@ interface Props extends Omit<ComponentProps<typeof Spread>, 'marked'> {
 export function Book({ cover, title, onOpen, ribbon, ...spread }: Props) {
   const { day, page, single, turner } = spread
   const stage = useRef<HTMLDivElement>(null)
+  const tip = useRef<HTMLButtonElement>(null)
   const [scale, setScale] = useState(0.8)
   const width = single ? HALF + 16 : HALF * 2
   const shut = cover !== 'open'
-  const tail = ribbon.here
+  const here = ribbon.liesAt(day.date, page)
+  const first = single ? page : page & ~1
+  const keepCursor = (e: MouseEvent) => e.preventDefault()
+  const tail = here
     ? { name: 'Take the bookmark out', act: ribbon.onTakeOut }
     : ribbon.place
       ? { name: `Go to your bookmark: ${ribbon.place}`, act: ribbon.onGo }
@@ -57,7 +62,13 @@ export function Book({ cover, title, onOpen, ribbon, ...spread }: Props) {
 
   const leaf = ({ direction, to }: Job) => {
     const left = to.page & ~1
-    const still = (index: number) => <Page day={to.day} index={index} />
+    const still = (index: number) => (
+      <>
+        <Page day={to.day} index={index} />
+        {/* The ribbon already lies there when the page comes into view. */}
+        {(single || index % 2) && ribbon.liesAt(to.day.date, index) ? <Cloth part="page" lies left={0} /> : null}
+      </>
+    )
     if (single)
       return direction === 1 ? (
         <Leaf ref={turner.leaf} side={1} under={still(to.page)} back={<BlankPage />} />
@@ -78,13 +89,32 @@ export function Book({ cover, title, onOpen, ribbon, ...spread }: Props) {
           <div className="book-body" inert={shut}>
             {single ? null : <div className="half left" />}
             <div className="half right" />
-            <Spread {...spread} marked={ribbon.here} />
-            <button className={`ribbon${ribbon.place ? '' : ' is-loose'}`} aria-label={tail.name} title={tail.name} onClick={tail.act} />
-            {ribbon.place && !ribbon.here ? (
-              <button className="ribbon-move" aria-label="Move the bookmark to this page" title="Move the bookmark to this page" onClick={ribbon.onPut}>
+            <Spread {...spread} marked={here} />
+            <Cloth key={`tail ${day.date} ${first}`} part="tail" lies={here} left={single ? 16 : HALF} />
+            <button
+              ref={tip}
+              className={`ribbon${here ? ' is-here' : ribbon.place ? '' : ' is-loose'}`}
+              aria-label={tail.name}
+              title={tail.name}
+              onMouseDown={keepCursor}
+              onClick={tail.act}
+            />
+            {here ? null : (
+              <button
+                className={`ribbon-put${ribbon.place ? '' : ' is-new'}`}
+                onMouseDown={keepCursor}
+                onClick={(e) => {
+                  ribbon.onPut()
+                  // This button goes away, so the keyboard moves on to the ribbon.
+                  if (!e.detail) tip.current?.focus()
+                }}
+              >
                 <BookmarkPlus aria-hidden="true" />
+                <span>
+                  <b>{ribbon.place ? 'Move bookmark here' : 'Bookmark this page'}</b>
+                </span>
               </button>
-            ) : null}
+            )}
             {turner.job ? leaf(turner.job) : null}
           </div>
           {shut ? (

@@ -3,6 +3,7 @@ import { useRef, useState, type DragEvent, type MouseEvent, type PointerEvent } 
 import { newId } from '../diary/day'
 import { acrossX } from '../diary/place'
 import { PAGE_W, type Day, type InkKey, type Nib, type PageData, type Point, type Stroke, type Tool } from '../diary/types'
+import { Cloth } from './Cloth'
 import type { Vec } from './fold'
 import { lettersOn } from './editing'
 import { inkPath, isGone, RUBBER, rubStroke } from './ink'
@@ -256,7 +257,7 @@ export function Spread({ day, page, single, tools, turner, hints, back, forward,
       {single ? null : <Page key={day.date + (first + 1)} day={day} index={first + 1} left={PAGE_W} hint={hints?.[1]} caret={tools.caret} rubbed={rubbed?.get(first + 1)} tools={tools.page} />}
       {back ? <div className="edge back" {...edge(-1)} /> : null}
       {forward ? <div className="edge forward" {...edge(1)} /> : null}
-      {marked ? <div className="ribbon-length" style={{ left: single ? 0 : PAGE_W }} /> : null}
+      <Cloth key={`ribbon ${day.date} ${first}`} part="page" lies={marked} left={single ? 0 : PAGE_W} />
       <Things key={`things ${day.date} ${first >> 1}`} day={day} page={first} actions={tools.things} />
       {live ? (
         <svg className="ink" style={{ left: -origin }} viewBox="0 0 1080 660" aria-hidden="true">

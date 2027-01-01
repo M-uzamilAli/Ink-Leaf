@@ -375,7 +375,7 @@ export function App() {
   }, [addPhotos, cover, go, redo, sheet, tool, undo])
 
   const mark = prefs.bookmark
-  const marked = !!mark && mark.date === day.date && (single ? mark.page === page : mark.page >> 1 === page >> 1)
+  const liesAt = (date: string, at: number) => mark?.date === date && (single ? mark.page === at : mark.page >> 1 === at >> 1)
   const placeRibbon = () =>
     setPrefs({ bookmark: { date: day.date, page: Math.min(Math.max(activePage.current, first), first + perView - 1) } })
   const goToRibbon = async () => {
@@ -583,7 +583,7 @@ export function App() {
           forward={forwardName}
           addsPages={forward === 'sheet'}
           ribbon={{
-            here: marked,
+            liesAt,
             place: mark && `${longDate(mark.date)}, page ${mark.page + 1}`,
             onPut: placeRibbon,
             onGo: () => void goToRibbon(),

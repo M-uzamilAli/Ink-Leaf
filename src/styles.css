@@ -404,8 +404,8 @@ footer {
 .is-closing .half.left:not(.face),
 .is-closed .ribbon,
 .is-opening .ribbon,
-.is-closed .ribbon-move,
-.is-opening .ribbon-move,
+.is-closed .ribbon-put,
+.is-opening .ribbon-put,
 .is-closed .edge,
 .is-opening .edge {
   visibility: hidden;
@@ -983,8 +983,7 @@ footer {
 }
 
 /* Ribbon and page corners */
-.ribbon,
-.ribbon-move {
+.ribbon {
   position: absolute;
   left: 551px;
   top: 674px;
@@ -1008,41 +1007,93 @@ footer {
 }
 .ribbon.is-loose:hover::before {
   bottom: 6px;
+  transition-delay: 0s;
 }
-/* The ribbon lying along the inner margin of the page it marks. */
-.ribbon-length {
+/* Lying in the book, the whole ribbon is drawn as one piece of cloth, tip included. */
+.ribbon.is-here::before {
+  bottom: 44px;
+  transition-duration: 0.1s;
+}
+/* The tip shows again once the cloth has been drawn out. */
+.ribbon.is-loose::before {
+  transition-delay: 0.45s;
+}
+.cloth {
   position: absolute;
   top: 0;
-  width: 18px;
-  height: 660px;
-  margin-left: 8px;
   pointer-events: none;
-  background: linear-gradient(90deg, rgb(60 20 10 / 0.25), transparent 30%, rgb(255 255 255 / 0.12) 60%, transparent) var(--ribbon);
-  box-shadow: 1px 1px 3px rgb(60 20 10 / 0.35);
-  animation: lay-ribbon 0.45s cubic-bezier(0.3, 0.1, 0.2, 1);
+  overflow: hidden;
 }
-@keyframes lay-ribbon {
-  from {
-    clip-path: inset(0 -4px 100% -4px);
-  }
-  to {
-    clip-path: inset(0 -4px 0 -4px);
-  }
+.cloth.is-tail {
+  top: 676px;
 }
-.ribbon-move {
-  left: 590px;
+.cloth-dye {
+  fill: var(--ribbon);
+}
+.cloth-shadow {
+  fill: rgb(60 20 10 / 0.28);
+}
+/* A paper tag on the desk. Until something is marked it says what it does; after that, only when pointed at. */
+.ribbon-put {
+  position: absolute;
+  left: 600px;
+  top: 694px;
+  height: 24px;
+  display: flex;
+  align-items: center;
+  padding: 0 5px;
+  color: var(--ink);
+  background: var(--paper);
+  border-radius: 12px;
+  box-shadow: 0 1px 3px rgb(60 20 10 / 0.35);
+  font-size: 14px;
+  line-height: 24px;
+  white-space: nowrap;
+  transition: opacity 0.35s;
+  animation: come-up 0.2s 0.15s ease-out backwards;
+}
+.ribbon-put::after {
+  content: '';
+  position: absolute;
+  inset: -12px -8px -8px;
+}
+.ribbon-put svg.lucide {
+  width: 16px;
+  height: 16px;
+  color: var(--ribbon);
+  stroke-width: 2.4;
+}
+.ribbon-put span {
   display: grid;
-  place-items: end center;
-  padding-bottom: 3px;
-  color: var(--on-desk);
-  opacity: 0.65;
+  grid-template-columns: 0fr;
+  transition: grid-template-columns 0.22s ease-out;
 }
-.is-single .ribbon-move {
-  left: 50px;
+.ribbon-put b {
+  min-width: 0;
+  overflow: hidden;
+  font-weight: 400;
+  text-indent: 5px;
 }
-.ribbon-move:hover,
-.ribbon-move:focus-visible {
-  opacity: 1;
+.ribbon-put.is-new span,
+.ribbon-put:hover span,
+.ribbon-put:focus-visible span {
+  grid-template-columns: 1fr;
+}
+/* Fingers cannot point without pressing, so the words stay out. */
+@media (hover: none) {
+  .ribbon-put span {
+    grid-template-columns: 1fr;
+  }
+}
+.is-writing .ribbon-put:not(:focus-visible) {
+  opacity: 0.25;
+}
+/* The book is drawn small on a phone; the tag stays big enough to read and press. */
+.is-single .ribbon-put {
+  left: 58px;
+  top: 700px;
+  transform: scale(1.6);
+  transform-origin: 0 0;
 }
 /* The strips where paper can be picked up. */
 .edge {
@@ -1220,7 +1271,7 @@ footer {
   }
 }
 .is-closing .ribbon,
-.is-closing .ribbon-move,
+.is-closing .ribbon-put,
 .is-closing .edge {
   opacity: 0;
   transition: opacity 0.2s;
@@ -1541,7 +1592,7 @@ footer {
     transition: none !important;
   }
   .held.is-fresh > *,
-  .ribbon-length {
+  .ribbon-put {
     animation: none;
   }
 }
