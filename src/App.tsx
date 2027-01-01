@@ -1,27 +1,33 @@
 import { BookX, CalendarDays, Settings2 } from 'lucide-react'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { Book, type CoverState } from './book/Book'
+import type { ClaspHandle } from './book/Clasp'
+import { Credits } from './book/EndPage'
 import { flowAround, gapsOn, sameGaps } from './book/around'
 import { MAP, MAPS, REACH } from './book/curve'
 import { flowText, type Fits } from './book/flow'
 import { holdBelow, keepPlaces } from './book/hold'
-import { loadHands, pageFits, spaceWidth, spotAfter } from './book/measure'
-import { importPhoto } from './book/photos'
+import { forgetWords, loadHands, pageFits, spaceWidth, spotAfter } from './book/measure'
+import { forgetPhotos, importPhoto } from './book/photos'
 import type { SpreadTools } from './book/Spread'
 import type { CaretRequest } from './book/Writing'
 import { rubOut } from './book/rub'
 import { playSound, type Sound } from './book/sound'
 import { calm, useTurn, type Direction, type View } from './book/useTurn'
 import { Emphasis } from './controls/Emphasis'
+import { LockSheet, type LockTask } from './controls/LockSheet'
 import { Settings } from './controls/Settings'
+import { Sheet } from './controls/Sheet'
 import { Tray } from './controls/Tray'
 import { entryOf, monthAfter, monthName, monthOf, type Apart } from './diary/contents'
 import { blankPage, isBlankDay, isBlankPage, longDate, todayKey } from './diary/day'
 import { placePhoto } from './diary/place'
 import { marksOf, part, rewrite, styledOf, withStyled, type Styled } from './diary/styled'
-import { clearUnusedPhotos, readAllDays } from './diary/store'
+import { clearHalfMade, clearUnusedPhotos, heldKeys, holdKeys, onErasedElsewhere, onLockChangedElsewhere, readAllDays, readLock, readMark } from './diary/store'
 import { LINE_W, SIZES, type Day, type Glow, type Mark, type Marks, type PageData, type Pen, type Photo, type Shape, type TextSize, type Tool } from './diary/types'
+import { openWith, WrongKey, type Lock } from './diary/lock'
 import { useDiary } from './diary/useDiary'
+import { useLeftAlone } from './diary/useLeftAlone'
 
 const OPEN_MS = 1100
 /** How long the cover takes to fall shut. */
@@ -72,7 +78,19 @@ const settled = (stored: Day): Day => {
 const shortcut = (e: KeyboardEvent): Mark | undefined =>
   (e.shiftKey ? { h: 'glow', x: 'strike' } as const : { b: 'bold', u: 'under' } as const)[e.key.toLowerCase() as never]
 
+/** Holds the diary, and puts a fresh, empty one in its place when it is locked, so nothing that was open stays behind. */
 export function App() {
+  const [{ times, lock }, setTimes] = useState<{ times: number; lock: Lock | null }>({ times: 0, lock: null })
+  const onLocked = useCallback((lock: Lock | null) => {
+    holdKeys(null)
+    forgetPhotos()
+    forgetWords()
+    setTimes(({ times }) => ({ times: times + 1, lock }))
+  }, [])
+  return <Diary key={times} justShut={lock} onLocked={onLocked} />
+}
+
+function Diary({ justShut, onLocked }: { justShut: Lock | null; onLocked: (lock: Lock | null) => void }) {
   const diary = useDiary(settled)
   const { day, current, dates, prefs, setPrefs, show, load, edit, flush, refreshDates } = diary
   const [page, setPage] = useState(0)
@@ -81,7 +99,15 @@ export function App() {
   const [tool, setTool] = useState<Tool>('write')
   const [shape, setShape] = useState<Shape>('free')
   const [caret, setCaret] = useState<CaretRequest | null>(null)
-  const [sheet, setSheet] = useState<'settings' | null>(null)
+  const [sheet, setSheet] = useState<'settings' | 'credits' | LockTask | null>(null)
+  /** Until it is known whether there is a lock, and while it is shut, nothing of the diary can be opened. */
+  const [gate, setGate] = useState<'checking' | 'locked' | 'ready'>('checking')
+  const [lock, setLock] = useState(justShut)
+  const clasp = useRef<ClaspHandle>(null)
+  /** Where to open once the lock is off. */
+  const aim = useRef<'index' | null>(null)
+  const loose = useRef(prefs.bookmark)
+  const arriving = useRef<Promise<void>>(undefined)
   /** Set while the book lies open at its front or its last page. The open day waits behind it. */
   const [apart, setApart] = useState<{ at: Apart; page: number } | null>(null)
   const front = typeof apart?.at === 'object' ? apart.at : null
@@ -147,17 +173,30 @@ export function App() {
     startWriting()
   }, [setPrefs, startWriting, unnamed])
 
+  /** Brings out today's page. */
+  const arrive = useCallback(async () => {
+    // Words can only be measured once their handwriting has loaded.
+    await Promise.all([refreshDates(), loadHands()])
+    const fresh = await load(todayKey())
+    show(fresh)
+    setPage(lastWritten(fresh))
+    activePage.current = lastWritten(fresh)
+    // One left in the open, from before the lock, is put away with the rest.
+    if (heldKeys()) setPrefs({ bookmark: (await readMark()) ?? loose.current })
+    void navigator.storage?.persist?.()
+    void clearUnusedPhotos().catch(() => undefined)
+  }, [load, refreshDates, setPrefs, show])
+
   const begin = useCallback(async () => {
     setFailed(false)
+    setGate('checking')
     try {
-      // Words can only be measured once their handwriting has loaded.
-      await Promise.all([refreshDates(), loadHands()])
-      const fresh = await load(todayKey())
-      show(fresh)
-      setPage(lastWritten(fresh))
-      activePage.current = lastWritten(fresh)
-      void navigator.storage?.persist?.()
-      void clearUnusedPhotos().catch(() => undefined)
+      await clearHalfMade()
+      const found = await readLock()
+      setLock(found ?? null)
+      if (found && heldKeys()?.id !== found.id) return setGate('locked')
+      await arrive()
+      setGate('ready')
       // The first time, the cover waits so you can write your name on it.
       if (unnamed) return
       if (!calm()) await wait(600)
@@ -165,7 +204,7 @@ export function App() {
     } catch {
       setFailed(true)
     }
-  }, [load, openCover, refreshDates, show, unnamed])
+  }, [arrive, openCover, unnamed])
 
   const started = useRef(false)
   useEffect(() => {
@@ -290,17 +329,47 @@ export function App() {
 
   /** Opens the closed book, at your own page unless told otherwise. */
   const openAt = async (place: typeof apart) => {
+    if (gate !== 'ready') return clasp.current?.focus()
     setApart(place)
     await openCover()
   }
 
   const openAtIndex = async () => {
     if (failed) return void begin()
+    if (gate !== 'ready') {
+      aim.current = 'index'
+      return clasp.current?.focus()
+    }
     try {
       const to = await frontAt(monthOf(todayKey()))
       if (to) await openAt({ at: to.apart!, page: to.page })
     } catch {
       setNotice('That page could not be opened. Try again.')
+    }
+  }
+
+  const onTry = async (password: string) => {
+    try {
+      holdKeys(await openWith(lock!, { password }))
+    } catch (e) {
+      if (e instanceof WrongKey) return false
+      throw e
+    }
+    // Today's page is fetched while the key turns. What goes wrong is told once the strap is off.
+    arriving.current = arrive()
+    arriving.current.catch(() => undefined)
+    return true
+  }
+  const onFree = async () => {
+    try {
+      await arriving.current
+      const to = aim.current && (await frontAt(monthOf(todayKey())))
+      aim.current = null
+      setGate('ready')
+      if (to) setApart({ at: to.apart!, page: to.page })
+      await openCover()
+    } catch {
+      setFailed(true)
     }
   }
 
@@ -623,8 +692,29 @@ export function App() {
       setCover('closing')
       await wait(CLOSE_MS)
     }
+    if (lock) return onLocked(lock)
     setCover('closed')
   }
+  useLeftAlone(!!lock && cover === 'open', () => {
+    setSheet(null)
+    void closeCover()
+  })
+
+  const open = cover === 'open'
+  useEffect(() => {
+    const stops = [
+      onErasedElsewhere(() => onLocked(null)),
+      onLockChangedElsewhere(async (keys) => {
+        // A closed book starts again, and finds the lock as it is now.
+        if (!open) return onLocked(null)
+        holdKeys(keys)
+        setLock((await readLock()) ?? null)
+        setPrefs({ bookmark: prefs.bookmark })
+        await flush()
+      }),
+    ]
+    return () => stops.forEach((stop) => stop())
+  }, [flush, onLocked, open, prefs.bookmark, setPrefs])
 
   const hints = useMemo<[string, string] | null>(
     () => (isBlankDay(day) ? ['Dear diary,', 'Drop a photo here, or pick up the pen.'] : null),
@@ -642,14 +732,13 @@ export function App() {
     if (single && apart.page === 1 && direction === -1) return monthName(front.month)
     return direction === 1 && front.month >= monthOf(todayKey()) ? 'Today' : monthName(monthAfter(front.month, direction))
   }
-  const open = cover === 'open'
   /** From the first year written in to this one. */
   const thisYear = todayKey().slice(0, 4)
-  const firstYear = dates[0]?.slice(0, 4) ?? thisYear
+  const firstYear = dates[0]?.slice(0, 4) ?? prefs.since ?? thisYear
   const years = firstYear < thisYear ? `${firstYear} – ${thisYear}` : thisYear
 
   return (
-    <div className={`desk is-${cover}${writing ? ' is-writing' : ''}${apart ? ' is-apart' : ''}`} onPointerMove={() => setWriting(false)} onPointerDown={() => setWriting(false)}>
+    <div className={`desk is-${cover}${writing ? ' is-writing' : ''}${apart ? ' is-apart' : ''}${lock ? ' has-lock' : ''}`} onPointerMove={() => setWriting(false)} onPointerDown={() => setWriting(false)}>
       <svg className="defs" aria-hidden="true">
         {/* Bends each letter by where it sits on the page, so no two are quite the same, and varies how dark the ink is. */}
         <filter id="by-hand" x="-3%" y="-3%" width="106%" height="106%" colorInterpolationFilters="sRGB">
@@ -734,7 +823,19 @@ export function App() {
           }}
           problem={failed ? 'The diary could not be opened. Press to try again.' : null}
           isNew={unnamed}
-          onOpenAt={(at) => void openAt({ at, page: 1 })}
+          onOpenAt={(at) => (gate === 'locked' ? setSheet('credits') : void openAt({ at, page: 1 }))}
+          locked={!!lock || (gate === 'checking' && !!prefs.since)}
+          clasp={
+            lock && {
+              onTry,
+              onFree: () => void onFree(),
+              onForgot: () => setSheet('forgot'),
+              onSound,
+              snaps: !!justShut,
+              hanging: cover === 'closing',
+              handle: clasp,
+            }
+          }
           owner={{ name: prefs.name ?? '', title: prefs.title, hand: prefs.hand, years }}
           naming={{ onChange: setPrefs, onDone: () => void closeCover() }}
         />
@@ -780,6 +881,8 @@ export function App() {
             setApart(null)
             void Promise.all([refreshDates(), load(day.date).then(show)])
           }}
+          locked={!!lock}
+          onLock={setSheet}
           onName={() => {
             setSheet(null)
             if (apart?.at !== 'name') void play({ day, page: 1, apart: 'name' }, -1)
@@ -787,6 +890,34 @@ export function App() {
           onAbout={() => {
             setSheet(null)
             if (apart?.at !== 'end') void play({ day, page: 1, apart: 'end' }, 1)
+          }}
+          onClose={() => setSheet(null)}
+        />
+      ) : sheet === 'credits' ? (
+        <Sheet title="Credits" onClose={() => setSheet(null)}>
+          <Credits />
+        </Sheet>
+      ) : sheet ? (
+        <LockSheet
+          task={sheet}
+          lock={lock}
+          before={flush}
+          onLock={(now) => {
+            setLock(now)
+            // Kept where the lock now says it belongs.
+            setPrefs({ bookmark: prefs.bookmark, since: now ? firstYear : null })
+          }}
+          onRecovered={(now, keys) => {
+            setSheet(null)
+            setLock(now)
+            holdKeys(keys)
+            arriving.current = arrive()
+            arriving.current.catch(() => undefined)
+            void clasp.current?.open()
+          }}
+          onErased={() => {
+            setPrefs({ name: null, title: '', bookmark: null, since: null })
+            onLocked(null)
           }}
           onClose={() => setSheet(null)}
         />

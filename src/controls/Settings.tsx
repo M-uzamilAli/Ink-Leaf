@@ -1,7 +1,9 @@
-import { Download, Upload } from 'lucide-react'
+import { Download, Lock, Upload } from 'lucide-react'
 import { useRef, useState } from 'react'
-import { restoreBackup, saveBackup } from '../diary/backup'
+import { parseBackup, restoreBackup, saveBackup, unlockBackup, type LockedBackup } from '../diary/backup'
+import { canLock, WrongKey } from '../diary/lock'
 import type { CoverKey, HandKey, Haste } from '../diary/types'
+import type { LockTask } from './LockSheet'
 import { Sheet } from './Sheet'
 
 const COVERS: { key: CoverKey; name: string }[] = [
@@ -25,6 +27,8 @@ interface Props {
   onSound: (on: boolean) => void
   beforeBackup: () => Promise<boolean>
   onRestored: () => void
+  locked: boolean
+  onLock: (task: LockTask) => void
   onName: () => void
   onAbout: () => void
   onClose: () => void
@@ -32,10 +36,13 @@ interface Props {
 
 const days = (n: number) => `${n} ${n === 1 ? 'day' : 'days'}`
 
-export function Settings({ cover, onCover, hand, haste, onHaste, sound, onSound, beforeBackup, onRestored, onName, onAbout, onClose }: Props) {
+export function Settings({ cover, onCover, hand, haste, onHaste, sound, onSound, beforeBackup, onRestored, locked, onLock, onName, onAbout, onClose }: Props) {
   const file = useRef<HTMLInputElement>(null)
   const [message, setMessage] = useState('')
   const [busy, setBusy] = useState(false)
+  /** A backup that needs its own password before it can be restored. */
+  const [asking, setAsking] = useState<LockedBackup | null>(null)
+  const [words, setWords] = useState('')
 
   const run = async (work: () => Promise<string>, failed: string) => {
     setBusy(true)
@@ -45,6 +52,13 @@ export function Settings({ cover, onCover, hand, haste, onHaste, sound, onSound,
       setMessage(failed)
     }
     setBusy(false)
+  }
+
+  const putBack = async (backup: Parameters<typeof restoreBackup>[0]) => {
+    await beforeBackup()
+    const { restored, kept } = await restoreBackup(backup)
+    onRestored()
+    return `Restored ${days(restored)}.${kept ? ` Kept ${days(kept)} that were already up to date here.` : ''}`
   }
 
   return (
@@ -85,6 +99,33 @@ export function Settings({ cover, onCover, hand, haste, onHaste, sound, onSound,
           Pages, photos, erasing and closing the diary
         </label>
       </fieldset>
+      {canLock() ? (
+        <section aria-labelledby="lock">
+          <h3 id="lock">Lock</h3>
+          <p className="note">
+            {locked ? 'Your diary can only be read with your password.' : 'Anyone who uses this browser can read your diary. A password keeps it to yourself.'}
+          </p>
+          <div className="actions">
+            {locked ? (
+              <>
+                <button className="plain" onClick={() => onLock('password')}>
+                  Change the password
+                </button>
+                <button className="plain" onClick={() => onLock('code')}>
+                  New recovery code
+                </button>
+                <button className="plain" onClick={() => onLock('off')}>
+                  Turn off the lock
+                </button>
+              </>
+            ) : (
+              <button className="main" onClick={() => onLock('on')}>
+                <Lock aria-hidden="true" /> Lock with a password
+              </button>
+            )}
+          </div>
+        </section>
+      ) : null}
       <section aria-labelledby="backup">
         <h3 id="backup">Backup</h3>
         <p className="note">Your diary is kept only in this browser. Clearing browser data erases it, so save a copy now and then.</p>
@@ -115,10 +156,16 @@ export function Settings({ cover, onCover, hand, haste, onHaste, sound, onSound,
               e.target.value = ''
               if (!chosen) return
               void run(async () => {
-                await beforeBackup()
-                const { restored, kept } = await restoreBackup(chosen)
-                onRestored()
-                return `Restored ${days(restored)}.${kept ? ` Kept ${days(kept)} that were already up to date here.` : ''}`
+                setAsking(null)
+                const found = parseBackup(await chosen.text())
+                if (found.version === 1) return putBack(found)
+                try {
+                  return await putBack(await unlockBackup(found))
+                } catch (e) {
+                  if (!(e instanceof WrongKey)) throw e
+                  setAsking(found)
+                  return 'This backup is locked.'
+                }
               }, 'That file is not an Ink-Leaf backup, or it is damaged. Nothing you had written was removed.')
             }}
           />
@@ -126,6 +173,36 @@ export function Settings({ cover, onCover, hand, haste, onHaste, sound, onSound,
         <p className="result" role="status">
           {message}
         </p>
+        {asking ? (
+          <form
+            className="slip"
+            onSubmit={(e) => {
+              e.preventDefault()
+              if (busy || !words) return
+              void run(async () => {
+                try {
+                  const done = await putBack(await unlockBackup(asking, words))
+                  setAsking(null)
+                  setWords('')
+                  return done
+                } catch (e) {
+                  if (e instanceof WrongKey) return 'That does not open this backup.'
+                  throw e
+                }
+              }, 'The backup could not be restored. Nothing you had written was removed.')
+            }}
+          >
+            <label>
+              The password or code it was locked with
+              <input type="password" value={words} onChange={(e) => setWords(e.target.value)} autoComplete="off" autoFocus />
+            </label>
+            <div className="actions">
+              <button className="main" disabled={busy}>
+                Restore it
+              </button>
+            </div>
+          </form>
+        ) : null}
       </section>
       <button className="plain about" onClick={onAbout}>
         About and credits

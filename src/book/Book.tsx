@@ -1,5 +1,6 @@
 import { useLayoutEffect, useRef, useState, type ComponentProps, type MouseEvent } from 'react'
 import { BookmarkPlus } from 'lucide-react'
+import { Clasp, type ClaspProps } from './Clasp'
 import { Cloth } from './Cloth'
 import { ApartPage } from './ApartPage'
 import { Leaf } from './Leaf'
@@ -38,9 +39,13 @@ interface Props extends Omit<ComponentProps<typeof Spread>, 'marked'> {
   isNew: boolean
   /** Opens the closed book at one of these. */
   onOpenAt: (apart: 'name' | 'end') => void
+  /** Leaves room on the cover for the lock. */
+  locked: boolean
+  /** The strap and lock on the cover of a locked diary. */
+  clasp: ClaspProps | null
 }
 
-export function Book({ cover, problem, onOpen, ribbon, onIndex, isNew, onOpenAt, ...spread }: Props) {
+export function Book({ cover, problem, onOpen, ribbon, onIndex, isNew, onOpenAt, locked, clasp, ...spread }: Props) {
   const { day, page, single, turner, apart, owner } = spread
   const stage = useRef<HTMLDivElement>(null)
   const tip = useRef<HTMLButtonElement>(null)
@@ -156,8 +161,9 @@ export function Book({ cover, problem, onOpen, ribbon, onIndex, isNew, onOpenAt,
           ) : null}
           {shut ? (
             <div className="cover-leaf">
-              <div className="face front cover-front">
-                <button className="cover-open" onClick={onOpen} aria-label="Open the diary" disabled={cover !== 'closed'} />
+              <div className={`face front cover-front${locked && !problem ? ' has-clasp' : ''}`}>
+                {/* On a locked diary this leads to the password, which the keyboard reaches by itself. */}
+                <button className="cover-open" onClick={onOpen} aria-label="Open the diary" disabled={cover !== 'closed'} tabIndex={clasp ? -1 : undefined} />
                 {problem ? (
                   <p className="nameplate" role="alert">
                     {problem}
@@ -165,6 +171,7 @@ export function Book({ cover, problem, onOpen, ribbon, onIndex, isNew, onOpenAt,
                 ) : (
                   <>
                     <Nameplate owner={owner} onName={isNew && cover === 'closed' ? () => onOpenAt('name') : undefined} />
+                    {clasp ? <Clasp {...clasp} /> : null}
                     <button className="to-credits" onClick={() => onOpenAt('end')}>
                       Credits
                     </button>

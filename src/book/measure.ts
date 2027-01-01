@@ -5,6 +5,9 @@ import { paintText, type Hop } from './editing'
 
 let probe: HTMLDivElement | undefined
 
+/** Empties the hidden page words are measured on. */
+export const forgetWords = () => probe?.replaceChildren()
+
 /** A hidden copy of the real writing area. */
 function copy(wide: number) {
   if (!probe) {

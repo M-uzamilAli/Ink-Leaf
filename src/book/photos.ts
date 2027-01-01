@@ -6,6 +6,12 @@ import { PAGE_H, PAGE_W, type Photo } from '../diary/types'
 const MAX_SIDE = 1600
 const urls = new Map<string, string>()
 
+/** Lets go of every picture that was shown. */
+export function forgetPhotos() {
+  for (const url of urls.values()) URL.revokeObjectURL(url)
+  urls.clear()
+}
+
 /**
  * Shrinks a picture so the diary stays fast, stores it, and returns it ready to tape on a page.
  * With no place given it goes by the right margin, where words can run beside it. `shift` fans out several.

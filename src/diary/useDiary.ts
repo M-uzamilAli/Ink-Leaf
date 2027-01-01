@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { blankDay, isBlankDay, todayKey } from './day'
-import { onDayChangedElsewhere, readDates, readDay, writeDay } from './store'
+import { heldKeys, onDayChangedElsewhere, readDates, readDay, writeDay, writeMark } from './store'
 import type { Bookmark, CoverKey, Day, Glow, HandKey, Haste, InkKey, Nib, Rubber, TextSize } from './types'
 
 export interface Prefs {
@@ -19,10 +19,12 @@ export interface Prefs {
   nib: Nib
   rubber: Rubber
   bookmark: Bookmark | null
+  /** The first year written in, for the cover of a locked diary. */
+  since: string | null
 }
 
 const PREFS = 'ink-leaf-prefs'
-const DEFAULTS: Prefs = { cover: 'rose', name: null, title: '', hand: 'neat', ink: 'ink', haste: 'natural', sound: true, glow: 'yellow', nib: { size: 4, line: 'solid' }, rubber: { size: 10, whole: false, takes: 'all' }, bookmark: null }
+const DEFAULTS: Prefs = { cover: 'rose', name: null, title: '', hand: 'neat', ink: 'ink', haste: 'natural', sound: true, glow: 'yellow', nib: { size: 4, line: 'solid' }, rubber: { size: 10, whole: false, takes: 'all' }, bookmark: null, since: null }
 
 function readPrefs(): Prefs {
   try {
@@ -48,8 +50,11 @@ export function useDiary(prepare: (day: Day) => Day) {
   const setPrefs = useCallback((patch: Partial<Prefs>) => {
     prefsRef.current = { ...prefsRef.current, ...patch }
     setPrefsState(prefsRef.current)
+    // The bookmark of a locked diary names a date, so it is kept with the writing instead.
+    const locked = !!heldKeys()
+    if (locked && patch.bookmark !== undefined) void writeMark(patch.bookmark).catch(() => undefined)
     try {
-      localStorage.setItem(PREFS, JSON.stringify(prefsRef.current))
+      localStorage.setItem(PREFS, JSON.stringify(locked ? { ...prefsRef.current, bookmark: null } : prefsRef.current))
     } catch {
       // The choice still applies until the diary is closed.
     }
@@ -96,7 +101,8 @@ export function useDiary(prepare: (day: Day) => Day) {
       pending.current = next
       setSaveState('saving')
       clearTimeout(timer.current)
-      timer.current = window.setTimeout(flush, 400)
+      // Sealing cannot be finished while the page is closing, so a locked diary saves almost at once.
+      timer.current = window.setTimeout(flush, heldKeys() ? 40 : 400)
     },
     [flush, show],
   )

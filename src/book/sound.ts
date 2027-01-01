@@ -1,5 +1,8 @@
-/** Page picked up, page turned, page put back, cover set down, photo laid on the page, eraser rubbing, something whisked away whole. */
-export type Sound = 'lift' | 'turn' | 'drop' | 'close' | 'photo' | 'rub' | 'whisk'
+/**
+ * Page picked up, page turned, page put back, cover set down, photo laid on the page, eraser rubbing, something whisked away whole.
+ * On the lock: the key sliding in, turning, or not fitting, and the strap snapping shut.
+ */
+export type Sound = 'lift' | 'turn' | 'drop' | 'close' | 'photo' | 'rub' | 'whisk' | 'key' | 'unlock' | 'stuck' | 'snap'
 
 const TAU = 2 * Math.PI
 
@@ -88,6 +91,19 @@ export function rub(rate: number, seconds: number) {
   return level(out)
 }
 
+/** A small piece of brass touched: a few thin tones that die away at once. */
+export function brass(rate: number, seconds: number, pitch: number) {
+  const out = new Float32Array(Math.ceil(rate * seconds))
+  for (let i = 0; i < out.length; i++) {
+    const t = i / rate
+    const begin = Math.sin((Math.PI / 2) * Math.min(1, t / 0.002)) ** 2
+    const end = Math.min(1, (seconds - t) / (seconds * 0.3))
+    // Higher tones fade first, which is what makes it sound like metal and not like a whistle.
+    for (const [ratio, part] of [[1, 1], [2.76, 0.5], [5.4, 0.22]]) out[i] += begin * end * part * Math.exp((-t * (5 + 3 * ratio)) / seconds) * Math.sin(TAU * pitch * ratio * t)
+  }
+  return level(out)
+}
+
 /** How long one rub of the eraser sounds. */
 export const RUB_S = 0.18
 
@@ -113,6 +129,30 @@ export function partsOf(sound: Sound, rate: number, seconds: number): Part[] {
     return [
       { samples: paper(rate, 0.2, 0.3, 0.3), volume: 0.035, after: 0 },
       { samples: pat(rate, 0.13, 300 + 60 * Math.random()), volume: 0.045, after: 0.02 },
+    ]
+  if (sound === 'key')
+    return [
+      { samples: paper(rate, 0.3, 0.6, 0.2), volume: 0.03, after: 0 },
+      // The pins inside, pushed up one after another.
+      ...[0.2, 0.25, 0.31].map((after) => ({ samples: brass(rate, 0.05, 1900 + 300 * Math.random()), volume: 0.014, after })),
+    ]
+  if (sound === 'unlock')
+    return [
+      { samples: brass(rate, 0.06, 1300), volume: 0.014, after: 0.08 },
+      { samples: pat(rate, 0.14, 210), volume: 0.1, after: 0.3 },
+      { samples: brass(rate, 0.14, 1050), volume: 0.03, after: 0.305 },
+      { samples: paper(rate, 0.34, 0.4, 0.4), volume: 0.02, after: 0.46 },
+    ]
+  if (sound === 'stuck')
+    return [0.02, 0.15, 0.28].flatMap((after) => [
+      { samples: pat(rate, 0.09, 260), volume: 0.06, after },
+      { samples: brass(rate, 0.05, 820), volume: 0.014, after },
+    ])
+  if (sound === 'snap')
+    return [
+      { samples: paper(rate, 0.3, 0.6, 0.4), volume: 0.02, after: 0 },
+      { samples: pat(rate, 0.14, 190), volume: 0.1, after: 0.3 },
+      { samples: brass(rate, 0.11, 1200), volume: 0.026, after: 0.305 },
     ]
   // The cover slows down before it lands, a little ahead of the very end.
   const land = seconds * 0.84

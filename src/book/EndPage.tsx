@@ -24,6 +24,34 @@ const App = () => (
   </div>
 )
 
+const Thanks = () => (
+  <>
+    <h3>Made with thanks to</h3>
+    <dl>
+      {HANDS.map(({ name, hand, by }) => (
+        <div key={name}>
+          <dt className={`hand-${hand}`}>{name}</dt>
+          <dd>{by}</dd>
+        </div>
+      ))}
+      {PARTS.map(({ name, by }) => (
+        <div key={name}>
+          <dt>{name}</dt>
+          <dd>{by}</dd>
+        </div>
+      ))}
+    </dl>
+  </>
+)
+
+/** The same words on a slip of paper, for a diary that is locked. */
+export const Credits = () => (
+  <div className="end is-slip">
+    <App />
+    <Thanks />
+  </div>
+)
+
 /** The very last pages of the book: what this diary is, and who made the things in it. */
 export function EndPage({ index, left }: { index: number; left: number }) {
   const side = index % 2 ? 'right' : 'left'
@@ -39,21 +67,7 @@ export function EndPage({ index, left }: { index: number; left: number }) {
             <div className="only-single">
               <App />
             </div>
-            <h3>Made with thanks to</h3>
-            <dl>
-              {HANDS.map(({ name, hand, by }) => (
-                <div key={name}>
-                  <dt className={`hand-${hand}`}>{name}</dt>
-                  <dd>{by}</dd>
-                </div>
-              ))}
-              {PARTS.map(({ name, by }) => (
-                <div key={name}>
-                  <dt>{name}</dt>
-                  <dd>{by}</dd>
-                </div>
-              ))}
-            </dl>
+            <Thanks />
           </>
         )}
       </div>
