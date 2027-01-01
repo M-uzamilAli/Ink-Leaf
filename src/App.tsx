@@ -3,7 +3,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { Book, type CoverState } from './book/Book'
 import { flowAround, gapsOn, sameGaps } from './book/around'
 import { flowText, type Fits } from './book/flow'
-import { holdBelow } from './book/hold'
+import { holdBelow, keepPlaces } from './book/hold'
 import { loadHands, pageFits, spaceWidth, spotAfter } from './book/measure'
 import { importPhoto } from './book/photos'
 import type { SpreadTools } from './book/Spread'
@@ -287,7 +287,11 @@ export function App() {
       // Pages added while carrying a photo only hold words that are put back here.
       const pages = after.slice(0, from.length)
       const changed = allPages(pages).filter((i) => !sameGaps(from, pages, i))
-      edit((d) => withStyled({ ...d, pages }, blankPage, flowAround(from.map((p) => styledOf(p, d)), changed, roomOn(pages))))
+      const keep = (i: number, text: Styled) => {
+        const [old, next] = [gapsOn(from, i), gapsOn(pages, i)]
+        return keepPlaces(text, (s) => spotAfter(s, old), (s) => spotAfter(s, next), spaceWidth)
+      }
+      edit((d) => withStyled({ ...d, pages }, blankPage, flowAround(from.map((p) => styledOf(p, d)), changed, roomOn(pages), keep)))
     },
     [current, edit, remember],
   )
@@ -323,7 +327,7 @@ export function App() {
       let bad = 0
       for (const [i, file] of files.entries()) {
         try {
-          const photo = await importPhoto(file, x === undefined ? 290 + i * 24 : x + i * 24, y === undefined ? 300 + i * 24 : y + i * 24)
+          const photo = await importPhoto(file, i * 24, x, y)
           // The day may have been turned while a large picture was loading.
           if (current.current.date === date) onPages((all) => all.map((p, n) => (n === index ? { ...p, photos: [...p.photos, photo] } : p)), true)
         } catch {

@@ -24,6 +24,9 @@ interface Props {
   onRemove: () => void
 }
 
+/** Held still this long, the words make room. Until then they wait, so they don't dance along. */
+const STILL_MS = 170
+
 const clamp = (v: number, min: number, max: number) => Math.max(min, Math.min(max, v))
 
 export function PhotoPiece({ photo, x, bounds, selected, movable, typing, readOnly, onSelect, onChange, onDrop, onRemove }: Props) {
@@ -32,6 +35,8 @@ export function PhotoPiece({ photo, x, bounds, selected, movable, typing, readOn
   const [held, setHeld] = useState(false)
   /** While carried, a photo swings away from the direction it is pulled in. */
   const [sway, setSway] = useState(0)
+  /** Where the photo is in your hand, before it is laid down. */
+  const [drift, setDrift] = useState<Partial<Photo> | null>(null)
   const [decorating, setDecorating] = useState(false)
   /** Counts new tapes and pins, so each one is seen being pressed on. */
   const [fresh, setFresh] = useState(0)
@@ -63,12 +68,24 @@ export function PhotoPiece({ photo, x, bounds, selected, movable, typing, readOn
     const { pointerId } = e
     const change = make(...acrossBook(e))
     let first = true
+    let moved = false
+    let latest: Partial<Photo> | null = null
+    let still = 0
+    const layDown = () => {
+      if (!latest) return
+      send.current(latest, first)
+      latest = null
+      first = false
+    }
     let lastX = e.clientX
     let rest = 0
     const move = (ev: globalThis.PointerEvent) => {
       if (ev.pointerId !== pointerId) return
-      send.current(change(...acrossBook(ev)), first)
-      first = false
+      moved = true
+      latest = change(...acrossBook(ev))
+      setDrift(latest)
+      clearTimeout(still)
+      still = window.setTimeout(layDown, STILL_MS)
       if (!carry) return
       setHeld(true)
       const dx = ev.clientX - lastX
@@ -83,10 +100,13 @@ export function PhotoPiece({ photo, x, bounds, selected, movable, typing, readOn
       window.removeEventListener('pointerup', end)
       window.removeEventListener('pointercancel', end)
       clearTimeout(rest)
+      clearTimeout(still)
+      layDown()
+      setDrift(null)
       setHeld(false)
       setSway(0)
-      if (first && ev.type === 'pointerup') onTap?.()
-      if (carry && !first) onDrop()
+      if (!moved && ev.type === 'pointerup') onTap?.()
+      if (carry && moved) onDrop()
     }
     window.addEventListener('pointermove', move)
     window.addEventListener('pointerup', end)
@@ -145,16 +165,18 @@ export function PhotoPiece({ photo, x, bounds, selected, movable, typing, readOn
     e.stopPropagation()
   }
 
+  const { y, width, tilt } = { ...photo, ...drift }
+
   return (
     <figure
       ref={figure}
       className={`photo${selected ? ' is-selected' : ''}${held ? ' is-held' : ''}`}
       style={{
-        left: x,
-        top: photo.y,
-        width: photo.width,
-        '--w': photo.width,
-        transform: `translate(-50%, -50%) rotate(${photo.tilt + sway}deg)${held ? ' scale(1.04)' : ''}`,
+        left: drift?.x ?? x,
+        top: y,
+        width,
+        '--w': width,
+        transform: `translate(-50%, -50%) rotate(${tilt + sway}deg)${held ? ' scale(1.04)' : ''}`,
         pointerEvents: movable ? 'auto' : 'none',
       } as CSSProperties}
       onPointerDown={(e) => {

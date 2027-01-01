@@ -27,6 +27,9 @@ function tidy(runs: Run[]): Run[] {
   return out
 }
 
+/** Urdu, Arabic and Hebrew letters. */
+export const rightToLeft = (text: string) => /[\u0590-\u08ff]/.test(text)
+
 export const written = (text: string, pen: Stroke): Styled => ({
   text,
   runs: text ? [{ n: text.length, ink: pen.ink, hand: pen.hand, ...Object.fromEntries(EXTRAS.filter((k) => pen[k]).map((k) => [k, pen[k]])) }] : [],

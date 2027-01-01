@@ -557,6 +557,10 @@ footer {
   float: right;
   clear: right;
 }
+/* The end of a line with no room for the next word. */
+.writing .fill {
+  display: inline-block;
+}
 .writing[contenteditable='false'] {
   user-select: none;
 }

@@ -29,8 +29,33 @@ describe('gaps that photos leave', () => {
   })
   it('leaves lines empty beside a very wide photo', () =>
     expect(solid(withPhotos([photo({ width: 440 })]), 0).every((g) => g.width === 452)).toBe(true))
-  it('follows the slant of a tilted photo', () =>
-    expect(new Set(solid(withPhotos([photo({ x: 400, tilt: 20 })]), 0).map((g) => g.width)).size).toBeGreaterThan(2))
+  it('gives words a straight edge beside a tilted photo', () => {
+    expect(solid(withPhotos([photo({ x: 400, tilt: 20 })]), 0)).toHaveLength(1)
+    expect(solid(withPhotos([photo({ x: 140, tilt: -6 })]), 0)).toHaveLength(1)
+  })
+  it('runs words on both sides of a photo in the middle', () => {
+    const gaps = solid(withPhotos([photo({ tilt: -3 })]), 0)
+    expect(gaps.length).toBeGreaterThan(4)
+    expect(new Set(gaps.map((g) => `${g.side} ${g.from} ${g.width}`)).size).toBe(1)
+    expect(gaps[0].side).toBe('middle')
+    expect(gaps[0].from).toBeGreaterThanOrEqual(76)
+    expect(gaps[0].from! + gaps[0].width).toBeLessThanOrEqual(452 - 76)
+  })
+  it('has room on both sides of a new photo, at any of its tilts', () => {
+    for (const tilt of [-4, -2, 2, 4]) expect(solid(withPhotos([photo({ width: 250, ratio: 0.75, tilt })]), 0).every((g) => g.side === 'middle')).toBe(true)
+  })
+  it('keeps Urdu on one side', () => {
+    const pages = withPhotos([photo({ x: 260 })])
+    pages[0].text = '\u0622\u062c'
+    expect(solid(pages, 0).map((g) => g.side)).toEqual(['left'])
+  })
+  it('gives photos lying over each other one edge', () =>
+    expect(solid(withPhotos([photo({ x: 420, y: 250 }), photo({ id: 'c', x: 390, y: 330 })]), 0)).toHaveLength(1))
+  it('comes closer to a picture without a border', () => {
+    const [bare] = solid(withPhotos([photo({ x: 400, edge: 'bare' })]), 0)
+    const [print] = solid(withPhotos([photo({ x: 400 })]), 0)
+    expect(bare.width).toBeLessThan(print.width)
+  })
 })
 
 describe('words making room', () => {

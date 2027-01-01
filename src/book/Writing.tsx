@@ -3,9 +3,9 @@ import { flushSync } from 'react-dom'
 import { catchUp, join, part, replace, veil, written, type Styled } from '../diary/styled'
 import type { HandKey, Marks, Pen } from '../diary/types'
 import type { Gap } from './around'
-import { offsetAt, paintText, select, selectionIn } from './editing'
+import { offsetAt, select, selectionIn } from './editing'
 import { holdBelow } from './hold'
-import { pageFits, spaceWidth, spotAfter } from './measure'
+import { pageFits, paint, spaceWidth, spotAfter } from './measure'
 import { rhythm } from './pace'
 
 const ROW = 33
@@ -74,7 +74,7 @@ export function Writing({ index, text: page, gaps, hint, hintHand, caret, rubbed
     if (composing.current || (painted.current?.text === text && painted.current.gaps === gaps)) return
     const focused = document.activeElement === el
     const kept = focused ? selectionIn(el) : null
-    paintText(el, text, gaps)
+    paint(el, text, gaps)
     painted.current = { text, gaps }
     if (kept) select(el, Math.min(kept[0], text.text.length), Math.min(kept[1], text.text.length))
   })

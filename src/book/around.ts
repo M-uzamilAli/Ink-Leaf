@@ -1,34 +1,41 @@
 import { acrossX } from '../diary/place'
-import { join, written, type Styled } from '../diary/styled'
+import { join, rightToLeft, written, type Styled } from '../diary/styled'
 import type { PageData, Photo } from '../diary/types'
 import { flowText, type Fits } from './flow'
 
 /** Where typed lines sit on the page. */
 const LEFT = 44
 const TOP = 70
-const WIDTH = 452
+export const WIDTH = 452
 const ROW = 33
 const ROWS = 16
-/** Clear paper kept around a photo. */
+/** Where the letters of a line stand within its row. */
+const INK_TOP = 6
+const INK_BOTTOM = 31
+/** Clear paper kept on both sides of a photo. */
 const AIR = 12
-/** A gap narrower than this holds no readable words, so the line is left empty. */
-const LEAST = 120
+/** Room narrower than this holds hardly a word, so it is left empty. Just wide enough beside a new photo in the middle. */
+const LEAST = 76
 
-/** Part of some lines that words must keep out of, measured from one side. */
+/** Part of some lines that words must keep out of. */
 export interface Gap {
-  side: 'left' | 'right'
+  side: 'left' | 'right' | 'middle'
   row: number
   rows: number
   width: number
+  /** Where a gap in the middle starts. */
+  from?: number
 }
 
-/** Corners of a photo with its white border, caption and some air, turned by its tilt. */
-function corners({ x, y, width, ratio, tilt }: Photo) {
-  const w = width / 2 + AIR
-  const h = ((width - 20) * ratio + 46) / 2 + AIR / 2
+/** Corners of a photo with its border and caption, turned by its tilt. */
+function corners({ x, y, width, ratio, tilt, edge }: Photo) {
+  // Without a border, the picture itself is the edge.
+  const border = edge === 'bare' ? 10 : 0
+  const w = width / 2 - border
+  const h = ((width - 20) * ratio + 46) / 2
   const sin = Math.sin((tilt * Math.PI) / 180)
   const cos = Math.cos((tilt * Math.PI) / 180)
-  return [[-w, -h], [w, -h], [w, h], [-w, h]].map(([a, b]) => [x + a * cos - b * sin, y + a * sin + b * cos])
+  return [[-w, border - h], [w, border - h], [w, h], [-w, h]].map(([a, b]) => [x + a * cos - b * sin, y + a * sin + b * cos])
 }
 
 /** How far a shape reaches left and right between two heights. */
@@ -42,31 +49,94 @@ function reach(shape: number[][], top: number, bottom: number): [number, number]
   return xs.length ? [Math.min(...xs), Math.max(...xs)] : null
 }
 
+/** What a photo takes from the lines beside it, all cut off at the same place so the words keep a straight edge. */
+interface Band {
+  first: number
+  last: number
+  from: number
+  to: number
+}
+
+/** Gives up the room beside a band when it is too narrow for words. */
+const trimmed = (band: Band): Band => ({ ...band, from: band.from < LEAST ? 0 : band.from, to: WIDTH - band.to < LEAST ? WIDTH : band.to })
+
+function bandOf(photo: Photo): Band | null {
+  const shape = corners(photo)
+  const rows = Array.from({ length: ROWS }, (_, r) => r).filter((r) => {
+    const hit = reach(shape, r * ROW + INK_TOP, r * ROW + INK_BOTTOM)
+    return hit && hit[1] + AIR > 0 && hit[0] - AIR < WIDTH
+  })
+  if (!rows.length) return null
+  const xs = shape.map(([x]) => x)
+  // Whole steps, so words hold still while a photo moves by a hair.
+  const from = Math.floor((Math.min(...xs) - AIR) / 8) * 8
+  const to = Math.ceil((Math.max(...xs) + AIR) / 8) * 8
+  return trimmed({ first: rows[0], last: rows.at(-1)!, from, to })
+}
+
+const fills = (b: Band) => b.from === 0 && b.to === WIDTH
+
+/** Photos lying over each other share one edge. */
+function merged(bands: Band[]): Band[] {
+  const out: Band[] = []
+  for (let band of bands) {
+    for (let i = 0; i < out.length; ) {
+      const other = out[i]
+      const touch = other.first <= band.last && band.first <= other.last && other.from < band.to && band.from < other.to
+      const both = trimmed({
+        first: Math.min(band.first, other.first),
+        last: Math.max(band.last, other.last),
+        from: Math.min(band.from, other.from),
+        to: Math.max(band.to, other.to),
+      })
+      // Not when that would take away all the room either of them leaves.
+      if (!touch || (fills(both) && !(fills(band) && fills(other)))) {
+        i++
+        continue
+      }
+      band = both
+      out.splice(i, 1)
+      i = 0
+    }
+    out.push(band)
+  }
+  return out
+}
+
 /**
  * The gaps that photos leave in a page's lines, including photos reaching over from the facing page.
- * Words go on the roomier side of each photo only, so a sentence never has to jump across a picture.
+ * Words run on both sides of a photo wherever there is room for them.
  */
 export function gapsOn(pages: PageData[], page: number): Gap[] {
   const left = Array<number>(ROWS).fill(0)
   const right = Array<number>(ROWS).fill(0)
-  for (const i of [page & ~1, page | 1]) {
-    for (const photo of pages[i]?.photos ?? []) {
-      const shape = corners({ ...photo, x: acrossX(i, photo.x) - acrossX(page, 0) - LEFT, y: photo.y - TOP })
-      const xs = shape.map(([x]) => x)
-      const onRight = Math.min(...xs) >= WIDTH - Math.max(...xs)
-      for (let r = 0; r < ROWS; r++) {
-        const hit = reach(shape, r * ROW, (r + 1) * ROW)
-        if (!hit || hit[1] <= 0 || hit[0] >= WIDTH) continue
-        // Whole steps, so words hold still while a photo moves by a hair.
-        const width = Math.min(WIDTH, Math.ceil((onRight ? WIDTH - hit[0] : hit[1]) / 8) * 8)
-        const side = onRight ? right : left
-        side[r] = Math.max(side[r], width)
-      }
+  const gaps: Gap[] = []
+  // These scripts only go around one side, the roomier one.
+  const oneSide = rightToLeft(pages[page]?.text ?? '')
+  const bands = [page & ~1, page | 1].flatMap((i) =>
+    (pages[i]?.photos ?? []).flatMap((photo) => {
+      const band = bandOf({ ...photo, x: acrossX(i, photo.x) - acrossX(page, 0) - LEFT, y: photo.y - TOP })
+      if (!band) return []
+      if (!oneSide) return band
+      return band.from >= WIDTH - band.to ? { ...band, to: WIDTH } : { ...band, from: 0 }
+    }),
+  )
+  const shared = merged(bands).sort((a, b) => a.from - b.from)
+  for (let row = 0; row < ROWS; row++) {
+    const taken: [number, number][] = []
+    for (const { first, last, from, to } of shared) {
+      if (row < first || row > last) continue
+      const before = taken.at(-1)
+      if (before && from - before[1] < LEAST) before[1] = Math.max(before[1], to)
+      else taken.push([from, to])
+    }
+    for (const [from, to] of taken) {
+      if (!from) left[row] = to
+      else if (to === WIDTH) right[row] = WIDTH - from
+      else gaps.push({ side: 'middle', row, rows: 1, from, width: to - from })
     }
   }
-  for (let r = 0; r < ROWS; r++) if (WIDTH - left[r] - right[r] < LEAST) [left[r], right[r]] = [WIDTH, 0]
 
-  const gaps: Gap[] = []
   for (const [side, widths] of [['left', left], ['right', right]] as const) {
     for (let row = 0; row <= widths.findLastIndex((w) => w > 0); ) {
       let rows = 1
@@ -98,7 +168,11 @@ function gather(texts: Styled[], page: number) {
   return next
 }
 
-/** Lays the words of the given pages out again after the photos on them changed. */
-export function flowAround(texts: Styled[], changed: number[], fits: Fits) {
-  return changed.reduce((all, page) => flowText(gather(all, page), page, 0, fits).pages, texts)
+/**
+ * Lays the words of the given pages out again after the photos on them changed.
+ * `keep` holds words that were put somewhere on purpose in their place.
+ */
+export function flowAround(texts: Styled[], changed: number[], fits: Fits, keep = (_: number, text: Styled) => text) {
+  const kept = texts.map((t, i) => (changed.includes(i) ? { ...keep(i, t), runsOn: t.runsOn } : t))
+  return changed.reduce((all, page) => flowText(gather(all, page), page, 0, fits).pages, kept)
 }
