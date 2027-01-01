@@ -15,6 +15,8 @@ import { useDiary } from './diary/useDiary'
 
 const TURN_MS = 750
 const OPEN_MS = 1100
+/** One page at a time below this width. The stylesheet switches its layout at the same point. */
+const NARROW = '(max-width: 759px)'
 const calm = () => matchMedia('(prefers-reduced-motion: reduce)').matches
 const wait = (ms: number) => new Promise((done) => setTimeout(done, ms))
 
@@ -41,7 +43,7 @@ export function App() {
   const [notice, setNotice] = useState('')
   /** While typing, the tools fade so only the page has your attention. Moving the mouse brings them back. */
   const [writing, setWriting] = useState(false)
-  const [single, setSingle] = useState(() => innerWidth < 760)
+  const [single, setSingle] = useState(() => matchMedia(NARROW).matches)
   const [history, setHistory] = useState<PageData[]>([])
   const activePage = useRef(0)
   const busy = useRef(false)
@@ -58,9 +60,11 @@ export function App() {
   }, [prefs.cover])
 
   useEffect(() => {
-    const resize = () => setSingle(innerWidth < 760)
-    addEventListener('resize', resize)
-    return () => removeEventListener('resize', resize)
+    const narrow = matchMedia(NARROW)
+    const update = () => setSingle(narrow.matches)
+    update()
+    narrow.addEventListener('change', update)
+    return () => narrow.removeEventListener('change', update)
   }, [])
 
   useEffect(() => {
