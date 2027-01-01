@@ -72,7 +72,11 @@ export function Book({ cover, title, onOpen, onToday, ...spread }: Props) {
                 {title}
               </button>
               <div className="face behind half left" aria-hidden="true">
-                {single ? null : <Page day={day} index={page & ~1} />}
+                {single ? null : (
+                  <div className="inside">
+                    <Page day={day} index={page & ~1} />
+                  </div>
+                )}
               </div>
             </div>
           ) : null}

@@ -17,7 +17,7 @@ export function paintText(el: HTMLElement, { text, runs }: Styled, gaps: Gap[]) 
   })
   for (const r of runs) {
     const span = document.createElement('span')
-    span.className = `ink-${r.ink} hand-${r.hand}`
+    span.className = `ink-${r.ink} hand-${r.hand}${r.pace ? ` pace-${r.pace}` : ''}`
     span.textContent = text.slice(at, at + r.n)
     at += r.n
     parts.push(span)

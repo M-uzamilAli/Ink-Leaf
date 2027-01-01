@@ -26,6 +26,8 @@ type Phase = 'idle' | 'peek' | 'held' | 'moving'
 
 export const calm = () => matchMedia('(prefers-reduced-motion: reduce)').matches
 const ease = (t: number) => (t < 0.5 ? 2 * t * t : 1 - (2 - 2 * t) ** 2 / 2)
+/** A press that moves less than this is not a drag. */
+const SLOP = 6
 /** Near a corner, the corner itself is what gets picked up. */
 const grip = (y: number) => (y > PAGE_H - 110 ? PAGE_H : y < 110 ? 0 : y)
 
@@ -163,27 +165,28 @@ export function useTurn({ single, prepare, commit }: Options) {
     [play],
   )
 
-  /** The mouse is resting by the edge of the paper: let it lift a little and lean towards the pointer. */
+  /** The mouse is resting by the edge of the paper: only the nearest corner lifts, just enough to invite a hand. */
   const peek = (direction: Direction, x: number, y: number) => {
     const s = m.current
     if (calm() || options.current.single) return
     clearTimeout(s.leaving)
     const lean = () => {
       const inward = Math.max(0, direction === 1 ? PAGE_W - x : x + PAGE_W)
-      const reach = 22 + Math.min(40, inward) * 0.9
-      const rise = s.edge[1] === PAGE_H ? -reach * 0.7 : s.edge[1] === 0 ? reach * 0.7 : (y - s.edge[1]) * 0.35
-      s.goal = [s.start[0] - direction * reach, s.start[1] + rise]
+      const reach = 20 + Math.min(40, inward) * 0.3
+      s.goal = [s.start[0] - direction * reach, s.start[1] + (s.edge[1] ? -reach : reach) * 0.8]
     }
     if (s.phase === 'peek' && s.job?.direction === direction) return lean()
     if (s.phase !== 'idle') return
     s.phase = 'peek'
     const turn = ++s.turn
-    void options.current.prepare(direction).then((to) => {
+    // A mouse only passing by leaves the paper alone.
+    const rested = new Promise((done) => setTimeout(done, 90))
+    void Promise.all([options.current.prepare(direction), rested]).then(([to]) => {
       if (turn !== s.turn || s.phase !== 'peek') return
       if (!to) return clear()
-      mount({ direction, to }, grip(y))
+      mount({ direction, to }, y > PAGE_H / 2 ? PAGE_H : 0)
       lean()
-      follow(11)
+      follow(9)
     })
   }
 
@@ -199,7 +202,7 @@ export function useTurn({ single, prepare, commit }: Options) {
   }
 
   /**
-   * Picks the page up. From here it follows the pointer until it is let go.
+   * Takes hold of the page. Once the hand moves, the paper follows it until it is let go.
    * `toPaper` turns a pointer position into paper units, measured from the spine.
    */
   const grab = (direction: Direction, e: { clientX: number; clientY: number; pointerId: number }, toPaper: (e: { clientX: number; clientY: number }) => Vec, tapTurns = true) => {
@@ -208,6 +211,7 @@ export function useTurn({ single, prepare, commit }: Options) {
     clearTimeout(s.leaving)
     const first = toPaper(e)
     const gain = options.current.single ? 2 : 1
+    let view: View | null = null
     const ready = s.phase === 'peek' && s.job?.direction === direction
     if (!ready && s.job) clear()
     s.phase = 'held'
@@ -228,11 +232,25 @@ export function useTurn({ single, prepare, commit }: Options) {
       last = t
       now = next
       travelled = Math.max(travelled, Math.hypot(now[0] - first[0], now[1] - first[1]))
+      if (travelled < SLOP) return
+      lift()
       if (s.job) aim()
+    }
+    /** The paper stays flat until the hand really moves, or a tap asks for the whole turn. */
+    const lift = () => {
+      const y = grip(first[1])
+      if (s.job && s.edge[1] !== y) view = s.job.to
+      else if (s.job) return
+      if (!view || (travelled < SLOP && !released)) return
+      if (released === 'cancelled' || (travelled < SLOP && !tapTurns)) return clear()
+      mount({ direction, to: view }, y)
+      view = null
+      aim()
+      follow(24)
     }
     const decide = () => {
       if (released === 'cancelled') return void fallBack()
-      if (travelled < 6) return void (tapTurns ? complete(150) : fallBack())
+      if (travelled < SLOP) return void (tapTurns ? complete(150) : fallBack())
       const flung = performance.now() - last < 90 ? -speed * direction : 0
       const gone = Math.abs(s.goal[0] - s.start[0]) / (2 * PAGE_W)
       const right = (s.goal[0] - s.start[0]) * direction < 0
@@ -245,24 +263,21 @@ export function useTurn({ single, prepare, commit }: Options) {
       window.removeEventListener('pointerup', end)
       window.removeEventListener('pointercancel', end)
       released = ev.type === 'pointercancel' ? 'cancelled' : 'let go'
+      if (travelled >= SLOP || !s.job) lift()
       if (s.job) decide()
     }
     window.addEventListener('pointermove', move)
     window.addEventListener('pointerup', end)
     window.addEventListener('pointercancel', end)
 
-    if (ready) {
-      aim()
-      return follow(24)
-    }
+    if (ready) return
     const turn = ++s.turn
     void options.current.prepare(direction).then((to) => {
       if (turn !== s.turn) return
       if (!to) return clear()
-      mount({ direction, to }, grip(first[1]))
-      aim()
-      follow(24)
-      if (released) decide()
+      view = to
+      lift()
+      if (released && s.job) decide()
     })
   }
 

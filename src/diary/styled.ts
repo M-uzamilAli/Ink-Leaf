@@ -1,4 +1,4 @@
-import type { Day, PageData, Pen, Run } from './types'
+import type { Day, Pace, PageData, Pen, Run } from './types'
 
 /** Text in which every stretch remembers the pen it was written with. */
 export interface Styled {
@@ -7,7 +7,10 @@ export interface Styled {
   runsOn?: PageData['runsOn']
 }
 
-const samePen = (a: Pen, b: Pen) => a.ink === b.ink && a.hand === b.hand
+/** A pen, and how hurriedly it is moving. */
+type Stroke = Pen & { pace?: Pace }
+
+const samePen = (a: Stroke, b: Stroke) => a.ink === b.ink && a.hand === b.hand && a.pace === b.pace
 
 /** Joins neighbours written with the same pen and drops empty stretches. */
 function tidy(runs: Run[]): Run[] {
@@ -21,9 +24,9 @@ function tidy(runs: Run[]): Run[] {
   return out
 }
 
-export const written = (text: string, pen: Pen): Styled => ({
+export const written = (text: string, pen: Stroke): Styled => ({
   text,
-  runs: text ? [{ n: text.length, ink: pen.ink, hand: pen.hand }] : [],
+  runs: text ? [{ n: text.length, ink: pen.ink, hand: pen.hand, ...(pen.pace && { pace: pen.pace }) }] : [],
 })
 
 /** Pages from before each word kept its own pen use the day's. */
@@ -52,7 +55,7 @@ export const replace = (s: Styled, from: number, to: number, text: string, pen: 
   join(part(s, 0, from), written(text, pen), part(s, to))
 
 /** Goes over words already written with another ink or handwriting. */
-export function rewrite(s: Styled, from: number, to: number, change: Partial<Pen>): Styled {
+export function rewrite(s: Styled, from: number, to: number, change: Partial<Stroke>): Styled {
   const middle = part(s, from, to)
   return join(part(s, 0, from), { ...middle, runs: middle.runs.map((r) => ({ ...r, ...change })) }, part(s, to))
 }

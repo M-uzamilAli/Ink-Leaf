@@ -419,6 +419,15 @@ export function App() {
           <feColorMatrix values="0 0 0 0 0  0 0 0 0 0  0 0 0 0 0  1.2 0 0 0 0.45" result="flow" />
           <feComposite in="bent" in2="flow" operator="in" />
         </filter>
+        {/* The faster the hand, the less each letter keeps its shape. */}
+        <filter id="brisk" x="-5%" y="-30%" width="110%" height="160%">
+          <feTurbulence type="fractalNoise" baseFrequency="0.03 0.05" numOctaves="1" seed="11" />
+          <feDisplacementMap in="SourceGraphic" scale="5" xChannelSelector="R" yChannelSelector="G" />
+        </filter>
+        <filter id="rushed" x="-5%" y="-30%" width="110%" height="160%">
+          <feTurbulence type="fractalNoise" baseFrequency="0.035 0.06" numOctaves="1" seed="5" />
+          <feDisplacementMap in="SourceGraphic" scale="9" xChannelSelector="R" yChannelSelector="G" />
+        </filter>
       </svg>
 
       <footer inert={!open}>

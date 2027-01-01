@@ -6,9 +6,12 @@ export interface Pen {
   ink: InkKey
   hand: HandKey
 }
+/** How hurriedly words were typed: 1 is brisk, 2 is rushed. */
+export type Pace = 1 | 2
 /** The next `n` characters, and the pen that wrote them. */
 export interface Run extends Pen {
   n: number
+  pace?: Pace
 }
 export type CoverKey = 'rose' | 'persimmon'
 export type Tool = 'write' | 'pen' | 'eraser'

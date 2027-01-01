@@ -177,11 +177,12 @@ export function Spread({ day, page, single, tools, turner, hints, back, forward,
     }
   }
 
-  const edge = (direction: Direction) => ({
+  /** Tapping turns the page only on the arrows; along the edges the paper waits to be pulled. */
+  const edge = (direction: Direction, arrow = false) => ({
     onPointerEnter: (e: PointerEvent) => e.pointerType === 'mouse' && !e.buttons && turner.peek(direction, ...fromSpine(e)),
     onPointerMove: (e: PointerEvent) => e.pointerType === 'mouse' && !e.buttons && turner.peek(direction, ...fromSpine(e)),
     onPointerLeave: () => turner.leave(),
-    onPointerDown: (e: PointerEvent) => void (e.button || turner.grab(direction, e, fromSpine)),
+    onPointerDown: (e: PointerEvent) => void (e.button || turner.grab(direction, e, fromSpine, arrow)),
     // Keeps the typing cursor where it was if the page is put back down.
     onMouseDown: (e: MouseEvent) => e.preventDefault(),
   })
@@ -218,12 +219,12 @@ export function Spread({ day, page, single, tools, turner, hints, back, forward,
         </svg>
       ) : null}
       {back ? (
-        <button className="edge corner back" aria-label={back} title={back} {...edge(-1)} onClick={byKeyboard(-1)}>
+        <button className="edge corner back" aria-label={back} title={back} {...edge(-1, true)} onClick={byKeyboard(-1)}>
           <ChevronLeft aria-hidden="true" />
         </button>
       ) : null}
       {forward ? (
-        <button className="edge corner forward" aria-label={forward} title={forward} {...edge(1)} onClick={byKeyboard(1)}>
+        <button className="edge corner forward" aria-label={forward} title={forward} {...edge(1, true)} onClick={byKeyboard(1)}>
           {addsPages ? <Plus aria-hidden="true" /> : <ChevronRight aria-hidden="true" />}
         </button>
       ) : null}
