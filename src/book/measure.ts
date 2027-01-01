@@ -19,6 +19,6 @@ export function pageFits(hand: HandKey) {
 }
 
 export const loadHands = () =>
-  Promise.all(['Reenie Beanie', 'Homemade Apple', 'Shadows Into Light'].map((f) => document.fonts.load(`24px "${f}"`))).catch(
+  Promise.all(['La Belle Aurore', 'Reenie Beanie', 'Homemade Apple', 'Shadows Into Light'].map((f) => document.fonts.load(`24px "${f}"`))).catch(
     () => undefined,
   )

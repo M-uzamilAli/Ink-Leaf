@@ -12,6 +12,7 @@
   "dependencies": {
     "@fontsource/averia-serif-libre": "^6.0.0",
     "@fontsource/homemade-apple": "^6.0.0",
+    "@fontsource/la-belle-aurore": "^6.0.0",
     "@fontsource/reenie-beanie": "^6.0.0",
     "@fontsource/shadows-into-light": "^6.0.0",
     "idb": "^8.0.4",

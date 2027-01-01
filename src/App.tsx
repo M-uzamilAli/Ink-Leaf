@@ -1,23 +1,24 @@
 import { BookX, CalendarDays, Settings2 } from 'lucide-react'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { Book, type CoverState, type Turn, type View } from './book/Book'
+import { Book, type CoverState } from './book/Book'
 import { flowText } from './book/flow'
 import { loadHands, pageFits } from './book/measure'
-import type { CaretRequest, PageTools } from './book/Page'
+import type { CaretRequest } from './book/Page'
 import { importPhoto } from './book/photos'
+import type { SpreadTools } from './book/Spread'
+import { calm, useTurn, type Direction, type View } from './book/useTurn'
 import { FindDay } from './controls/FindDay'
 import { Settings } from './controls/Settings'
 import { Tray } from './controls/Tray'
 import { blankPage, isBlankDay, isBlankPage, todayKey } from './diary/day'
+import { placePhoto } from './diary/place'
 import { clearUnusedPhotos } from './diary/store'
-import type { Day, HandKey, InkKey, Nib, PageData, Tool } from './diary/types'
+import type { Day, HandKey, InkKey, Nib, PageData, Photo, Tool } from './diary/types'
 import { useDiary } from './diary/useDiary'
 
-const TURN_MS = 750
 const OPEN_MS = 1100
-/** One page at a time below this width. The stylesheet switches its layout at the same point. */
-const NARROW = '(max-width: 759px)'
-const calm = () => matchMedia('(prefers-reduced-motion: reduce)').matches
+/** Only phones show one page at a time, since drawings and photos can cross between two open pages. */
+const NARROW = '(max-width: 559px)'
 const wait = (ms: number) => new Promise((done) => setTimeout(done, ms))
 
 const lastWritten = (day: Day) => Math.max(0, day.pages.findLastIndex((p) => !isBlankPage(p)))
@@ -32,7 +33,6 @@ export function App() {
   const diary = useDiary()
   const { day, current, dates, prefs, setPrefs, show, load, edit, flush, refreshDates } = diary
   const [page, setPage] = useState(0)
-  const [turn, setTurn] = useState<Turn | null>(null)
   const [cover, setCover] = useState<CoverState>('closed')
   const [failed, setFailed] = useState(false)
   const [tool, setTool] = useState<Tool>('write')
@@ -44,9 +44,8 @@ export function App() {
   /** While typing, the tools fade so only the page has your attention. Moving the mouse brings them back. */
   const [writing, setWriting] = useState(false)
   const [single, setSingle] = useState(() => matchMedia(NARROW).matches)
-  const [history, setHistory] = useState<PageData[]>([])
+  const [history, setHistory] = useState<PageData[][]>([])
   const activePage = useRef(0)
-  const busy = useRef(false)
   const today = useRef(todayKey())
 
   const first = single ? page : page & ~1
@@ -112,50 +111,6 @@ export function App() {
     void begin()
   }, [begin])
 
-  const turnTo = useCallback(
-    async (to: View) => {
-      const from: View = { day: current.current, page }
-      const sameDay = to.day.date === from.day.date
-      const direction = sameDay ? (to.page > from.page ? 1 : -1) : to.day.date > from.day.date ? 1 : -1
-      if (!single && !calm()) {
-        setTurn({ direction, from, to })
-        await wait(TURN_MS)
-      }
-      if (!sameDay) setHistory([])
-      show(to.day)
-      setPage(to.page)
-      activePage.current = to.page
-      setTurn(null)
-    },
-    [current, page, show, single],
-  )
-
-  /** Only one page turn at a time, and never away from writing that failed to save. */
-  const navigate = useCallback(
-    async (work: () => Promise<void>) => {
-      if (busy.current) return
-      busy.current = true
-      try {
-        if (await flush()) await work()
-        else setNotice('This page could not be saved, so it stays open. Try again in a moment.')
-      } catch {
-        setNotice('That page could not be opened. Try again.')
-      }
-      busy.current = false
-    },
-    [flush],
-  )
-
-  const goToDay = useCallback(
-    (date: string, at: 'start' | 'end' = 'start') =>
-      navigate(async () => {
-        if (date === current.current.date) return
-        const next = await load(date)
-        await turnTo({ day: next, page: at === 'end' ? lastWritten(next) : 0 })
-      }),
-    [current, load, navigate, turnTo],
-  )
-
   const earlier = dates.filter((d) => d < day.date).at(-1)
   const later = [...new Set([...dates, todayKey()])].sort().find((d) => d > day.date)
   const canAddSheet = !later && day.pages.slice(first).some((p) => !isBlankPage(p))
@@ -163,20 +118,63 @@ export function App() {
     first + perView < day.pages.length ? 'page' : later ? 'day' : canAddSheet ? 'sheet' : null
   const back: 'page' | 'day' | null = first > 0 ? 'page' : earlier ? 'day' : null
 
-  const goForward = useCallback(() => {
-    if (forward === 'day') return void goToDay(later!)
-    if (!forward) return
-    void navigate(async () => {
-      const now = current.current
-      const next = forward === 'sheet' ? { ...now, pages: [...now.pages, blankPage(), blankPage()] } : now
-      await turnTo({ day: next, page: first + perView })
-    })
-  }, [current, first, forward, goToDay, later, navigate, perView, turnTo])
+  const notSaved = () => setNotice('This page could not be saved, so it stays open. Try again in a moment.')
 
-  const goBack = useCallback(() => {
-    if (back === 'day') return void goToDay(earlier!, 'end')
-    if (back) void navigate(() => turnTo({ day: current.current, page: first - perView }))
-  }, [back, current, earlier, first, goToDay, navigate, perView, turnTo])
+  /** Fetches what lies one turn away, ready to show under the lifting paper. */
+  const prepare = async (direction: Direction): Promise<View | null> => {
+    const kind = direction === 1 ? forward : back
+    if (!kind) return null
+    try {
+      if (kind === 'day') {
+        const next = await load(direction === 1 ? later! : earlier!)
+        return { day: next, page: direction === 1 ? 0 : lastWritten(next) }
+      }
+      const now = current.current
+      const pages = kind === 'sheet' ? [...now.pages, blankPage(), blankPage()] : now.pages
+      return { day: { ...now, pages }, page: first + direction * perView }
+    } catch {
+      setNotice('That page could not be opened. Try again.')
+      return null
+    }
+  }
+
+  const commit = async (to: View) => {
+    if (to.day.date === current.current.date) {
+      // Keeps anything typed while the paper was still moving.
+      const now = current.current
+      show({ ...now, pages: [...now.pages, ...to.day.pages.slice(now.pages.length)] })
+    } else {
+      if (!(await flush())) {
+        notSaved()
+        return false
+      }
+      setHistory([])
+      show(to.day)
+    }
+    setCaret(null)
+    setPage(to.page)
+    activePage.current = to.page
+    return true
+  }
+
+  const turner = useTurn({ single, prepare, commit })
+  const { play, go, dropPeek } = turner
+
+  // A lifted corner shows a page that may no longer be next once the open page changes.
+  useEffect(() => dropPeek(), [day.date, page, single, tool, dropPeek])
+
+  const goToDay = useCallback(
+    async (date: string) => {
+      if (date === current.current.date) return
+      try {
+        if (!(await flush())) return notSaved()
+        await play({ day: await load(date), page: 0 }, date > current.current.date ? 1 : -1)
+      } catch {
+        setNotice('That page could not be opened. Try again.')
+      }
+    },
+    [current, flush, load, play],
+  )
 
   // A diary left open overnight should be on the new day by morning.
   useEffect(() => {
@@ -214,11 +212,14 @@ export function App() {
     [current, edit, reflow, single],
   )
 
-  const onEdit = useCallback(
-    (index: number, change: (p: PageData) => PageData, undoable: boolean) => {
-      const before = current.current.pages[index]
+  /** Undo remembers the drawings and photos of every page, since one action can touch two. */
+  const onPages = useCallback(
+    (change: (pages: PageData[]) => PageData[], undoable: boolean) => {
+      const before = current.current.pages
+      const after = change(before)
+      if (after === before) return
       if (undoable) setHistory((h) => [...h.slice(-49), before])
-      edit((d) => ({ ...d, pages: d.pages.map((p, i) => (i === index ? change(p) : p)) }))
+      edit((d) => ({ ...d, pages: after }))
     },
     [current, edit],
   )
@@ -229,7 +230,10 @@ export function App() {
     setHistory((h) => h.slice(0, -1))
     edit((d) => ({
       ...d,
-      pages: d.pages.map((p) => (p.id === last.id ? { ...p, strokes: last.strokes, photos: last.photos } : p)),
+      pages: d.pages.map((p) => {
+        const old = last.find((o) => o.id === p.id)
+        return old ? { ...p, strokes: old.strokes, photos: old.photos } : p
+      }),
     }))
   }, [edit, history])
 
@@ -241,7 +245,7 @@ export function App() {
         try {
           const photo = await importPhoto(file, x === undefined ? 290 + i * 24 : x + i * 24, y === undefined ? 300 + i * 24 : y + i * 24)
           // The day may have been turned while a large picture was loading.
-          if (current.current.date === date) onEdit(index, (p) => ({ ...p, photos: [...p.photos, photo] }), true)
+          if (current.current.date === date) onPages((all) => all.map((p, n) => (n === index ? { ...p, photos: [...p.photos, photo] } : p)), true)
         } catch {
           bad++
         }
@@ -249,7 +253,7 @@ export function App() {
       if (files.length > bad) setTool('write')
       if (bad) setNotice(`${bad === 1 ? 'One picture' : `${bad} pictures`} could not be added. Try a JPG or PNG file.`)
     },
-    [current, onEdit],
+    [current, onPages],
   )
 
   useEffect(() => {
@@ -262,8 +266,8 @@ export function App() {
     const key = (e: KeyboardEvent) => {
       if (sheet || cover !== 'open') return
       const typing = (e.target as Element).matches?.('textarea:not([readonly]), input')
-      if (e.key === 'PageDown') goForward()
-      else if (e.key === 'PageUp') goBack()
+      if (e.key === 'PageDown') void go(1)
+      else if (e.key === 'PageUp') void go(-1)
       else if (e.key === 'Escape' && tool !== 'write') setTool('write')
       else if ((e.ctrlKey || e.metaKey) && !e.shiftKey && e.key.toLowerCase() === 'z' && !typing) undo()
       else return
@@ -275,22 +279,40 @@ export function App() {
       removeEventListener('paste', paste)
       removeEventListener('keydown', key)
     }
-  }, [addPhotos, cover, goBack, goForward, sheet, tool, undo])
+  }, [addPhotos, cover, go, sheet, tool, undo])
 
-  const tools: PageTools = {
+  const pageTools = useMemo(
+    () => ({
+      typing: tool === 'write',
+      caret,
+      onText,
+      onDraft: (index: number, text: string) =>
+        edit((d) => ({ ...d, pages: d.pages.map((p, i) => (i === index ? { ...p, text } : p)) })),
+      onBackToPrevious: (index: number) => {
+        setCaret({ page: index - 1, caret: current.current.pages[index - 1].text.length })
+        setPage((p) => (single || index - 1 < (p & ~1) ? index - 1 : p))
+      },
+      onFocusPage: (index: number) => void (activePage.current = index),
+    }),
+    [caret, current, edit, onText, single, tool],
+  )
+  const thingActions = useMemo(
+    () => ({
+      movable: tool === 'write',
+      single,
+      onPhoto: (id: string, patch: Partial<Photo>, undoable: boolean) => onPages((all) => placePhoto(all, id, patch), undoable),
+      onRemove: (id: string) => onPages((all) => all.map((p) => ({ ...p, photos: p.photos.filter((f) => f.id !== id) })), true),
+    }),
+    [onPages, single, tool],
+  )
+  const tools: SpreadTools = {
     tool,
     nib,
     ink: penInk,
-    caret,
-    onText,
-    onEdit,
-    onBackToPrevious: (index) => {
-      setCaret({ page: index - 1, caret: current.current.pages[index - 1].text.length })
-      setPage((p) => (single || index - 1 < (p & ~1) ? index - 1 : p))
-    },
-    onFocusPage: (index) => (activePage.current = index),
+    page: pageTools,
+    things: thingActions,
+    onPages,
     onDropFiles: (index, files, x, y) => void addPhotos(index, files, x, y),
-    onSwipe: (d) => (d === 1 ? goForward() : goBack()),
   }
 
   const changeHand = (hand: HandKey) => {
@@ -309,10 +331,10 @@ export function App() {
     edit((d) => ({ ...d, ink }))
   }
 
-  const closeCover = () =>
-    void navigate(async () => {
-      setCover('closed')
-    })
+  const closeCover = async () => {
+    if (await flush()) setCover('closed')
+    else notSaved()
+  }
 
   const hints = useMemo<[string, string] | null>(
     () => (isBlankDay(day) ? ['Dear diary,', 'Drop a photo here, or pick up the pen.'] : null),
@@ -355,8 +377,9 @@ export function App() {
 
       <main>
         <Book
-          view={{ day, page }}
-          turn={turn}
+          day={day}
+          page={page}
+          turner={turner}
           cover={cover}
           single={single}
           tools={tools}
@@ -365,8 +388,6 @@ export function App() {
           back={backName}
           forward={forwardName}
           addsPages={forward === 'sheet'}
-          onBack={goBack}
-          onForward={goForward}
           onToday={() => (day.date === todayKey() ? startWriting() : void goToDay(todayKey()))}
           title={
             <>
@@ -387,7 +408,7 @@ export function App() {
         <button aria-label="Cover and backup" title="Cover and backup" onClick={() => setSheet('settings')}>
           <Settings2 aria-hidden="true" />
         </button>
-        <button className="close-diary" aria-label="Close the diary" title="Close the diary" onClick={closeCover}>
+        <button className="close-diary" aria-label="Close the diary" title="Close the diary" onClick={() => void closeCover()}>
           <BookX aria-hidden="true" />
         </button>
       </nav>

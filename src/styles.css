@@ -233,7 +233,6 @@ footer {
 .book-body {
   position: absolute;
   inset: 0;
-  perspective: 2800px;
   filter: drop-shadow(0 10px 14px rgb(60 20 10 / 0.28));
 }
 .book-body,
@@ -273,13 +272,27 @@ footer {
 .is-opening .half.left:not(.face),
 .is-closed .ribbon,
 .is-opening .ribbon,
-.is-closed .corner,
-.is-opening .corner {
+.is-closed .edge,
+.is-opening .edge {
   visibility: hidden;
+}
+.is-closed:not(.is-single) .spread,
+.is-opening:not(.is-single) .spread {
+  clip-path: inset(0 0 0 50%);
+}
+.spread {
+  position: absolute;
+  left: 16px;
+  top: 16px;
+  height: 660px;
+  overflow: hidden;
+  border-radius: 6px;
+  touch-action: none;
 }
 
 .page {
-  position: relative;
+  position: absolute;
+  top: 0;
   width: 540px;
   height: 660px;
   overflow: hidden;
@@ -303,16 +316,26 @@ footer {
   height: 528px;
   background: linear-gradient(transparent 31.4px, var(--rule) 31.4px) 0 0 / 100% 33px;
 }
-/* The paper curves down into the spine. */
-.page::after {
+/* Drawings and photos for both pages. The paper, and all that lies on it, curves down into the spine. */
+.things {
+  position: absolute;
+  top: 0;
+  width: 1080px;
+  height: 660px;
+  pointer-events: none;
+}
+.things::after {
   content: '';
   position: absolute;
   inset: 0;
-  pointer-events: none;
-  background: linear-gradient(to left, rgb(70 35 20 / 0.24), rgb(70 35 20 / 0.06) 24px, transparent 64px);
-}
-.page.right::after {
-  background: linear-gradient(to right, rgb(70 35 20 / 0.24), rgb(70 35 20 / 0.06) 24px, transparent 64px);
+  background: linear-gradient(
+    to right,
+    transparent 476px,
+    rgb(70 35 20 / 0.06) 516px,
+    rgb(70 35 20 / 0.24) 540px,
+    rgb(70 35 20 / 0.06) 564px,
+    transparent 604px
+  );
 }
 .page-head {
   position: absolute;
@@ -342,6 +365,11 @@ footer {
   pointer-events: none;
 }
 
+.hand-flowing {
+  font-family: 'La Belle Aurore', cursive;
+  font-size: 29px;
+  --sit: 7px;
+}
 .hand-quick {
   font-family: 'Reenie Beanie', cursive;
   font-size: 33px;
@@ -401,8 +429,9 @@ footer {
 }
 .ink {
   position: absolute;
-  inset: 0;
-  width: 540px;
+  top: 0;
+  left: 0;
+  width: 1080px;
   height: 660px;
   pointer-events: none;
 }
@@ -414,6 +443,14 @@ footer {
   padding: 10px 10px 4px;
   background: #fffaf3;
   box-shadow: 0 2px 6px rgb(60 20 10 / 0.28);
+  transition:
+    transform 0.22s cubic-bezier(0.3, 1.6, 0.5, 1),
+    box-shadow 0.18s;
+}
+/* Picked up off the page. */
+.photo.is-held {
+  z-index: 1;
+  box-shadow: 0 18px 26px rgb(60 20 10 / 0.34);
 }
 .photo.is-selected {
   outline: 2px solid var(--ribbon);
@@ -505,46 +542,95 @@ footer {
   background: var(--ribbon);
   clip-path: polygon(0 0, 100% 0, 100% 100%, 50% 78%, 0 100%);
 }
-.corner {
+/* The strips where paper can be picked up. */
+.edge {
   position: absolute;
-  bottom: 20px;
-  width: 56px;
-  height: 56px;
+  top: 0;
+  width: 40px;
+  height: 660px;
+  cursor: grab;
+  touch-action: none;
+}
+.edge:active {
+  cursor: grabbing;
+}
+.edge.back {
+  left: 0;
+}
+.edge.forward {
+  right: 0;
+}
+/* While drawing, only the corners turn pages, so the pen can reach the margins. */
+.tool-pen .edge:not(.corner),
+.tool-eraser .edge:not(.corner) {
+  display: none;
+}
+.edge.corner {
+  top: auto;
+  bottom: 0;
+  width: 72px;
+  height: 72px;
   display: grid;
   place-items: center;
-  border-radius: 50%;
+  cursor: grab;
 }
 .corner svg.lucide {
   width: 24px;
   height: 24px;
 }
-.corner:hover {
-  background: color-mix(in srgb, var(--ink) 10%, transparent);
-}
-.corner.back {
-  left: 26px;
-}
-.corner.forward {
-  right: 26px;
-}
-.book-body > button:focus-visible {
+.book-body button:focus-visible {
   outline: 3px solid var(--ribbon);
-  outline-offset: -2px;
+  outline-offset: -4px;
 }
 
 /* Turning leaves */
+/* Measured from the top of the spine. */
 .leaf {
   position: absolute;
   left: 556px;
   top: 16px;
+  width: 0;
+  height: 0;
+  pointer-events: none;
+}
+.is-single .leaf {
+  left: 16px;
+}
+.sheet-face {
+  position: absolute;
+  top: 0;
   width: 540px;
   height: 660px;
-  transform-origin: 0 50%;
-  transform-style: preserve-3d;
-  animation: turn 0.75s cubic-bezier(0.45, 0.05, 0.3, 1) both;
+  transform-origin: 0 0;
+  will-change: transform, clip-path;
 }
-.leaf.back {
-  animation-direction: reverse;
+.lifted-paper {
+  filter: drop-shadow(0 5px 9px rgb(60 20 10 / 0.34));
+}
+.shade {
+  position: absolute;
+  width: 0;
+  height: 0;
+}
+.shade i {
+  position: absolute;
+  top: -1100px;
+  height: 2200px;
+  transform-origin: 0 1100px;
+}
+.cast i {
+  background: linear-gradient(to right, rgb(60 25 15 / 0.42), rgb(60 25 15 / 0.12) 45%, transparent);
+}
+/* Dark in the crease, then light where the paper curves up. */
+.bend i {
+  background: linear-gradient(
+    to right,
+    rgb(60 25 15 / 0.3),
+    rgb(60 25 15 / 0.08) 22%,
+    rgb(255 255 255 / 0.4) 48%,
+    rgb(60 25 15 / 0.07) 78%,
+    transparent
+  );
 }
 .face {
   position: absolute;
@@ -560,10 +646,13 @@ footer {
   }
 }
 .cover-leaf {
+  position: absolute;
+  left: 556px;
   top: 0;
   width: 556px;
   height: 692px;
-  animation: none;
+  transform-origin: 0 50%;
+  transform-style: preserve-3d;
 }
 .is-single .cover-leaf {
   left: 0;
@@ -697,9 +786,6 @@ footer {
 .choices.two {
   grid-template-columns: 1fr 1fr;
 }
-.choices.three {
-  grid-template-columns: repeat(3, 1fr);
-}
 .choice {
   position: relative;
   display: grid;
@@ -823,6 +909,9 @@ footer {
   }
   .rail {
     flex-direction: row;
+  }
+  .places {
+    justify-self: end;
   }
   .close-diary {
     display: none !important;

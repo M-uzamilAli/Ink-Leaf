@@ -1,11 +1,11 @@
 // Writing, drawing and photos are stored apart, so later versions can let drawings follow edited text.
 export type InkKey = 'ink' | 'ribbon' | 'leaf' | 'umber'
-export type HandKey = 'quick' | 'neat' | 'looped'
+export type HandKey = 'flowing' | 'quick' | 'neat' | 'looped'
 export type CoverKey = 'rose' | 'persimmon'
 export type Tool = 'write' | 'pen' | 'eraser'
 export type Nib = 'fine' | 'broad'
 
-/** x and y are in page units; the third number is pen pressure, 0 to 1. */
+/** x and y are in page units, and may run past the edge onto the facing page. The third number is pen pressure, 0 to 1. */
 export type Point = [number, number, number]
 
 export interface Stroke {

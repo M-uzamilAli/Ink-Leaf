@@ -9,6 +9,7 @@ const COVERS: { key: CoverKey; name: string }[] = [
   { key: 'persimmon', name: 'Persimmon and teal' },
 ]
 const HANDS: { key: HandKey; name: string }[] = [
+  { key: 'flowing', name: 'Flowing cursive' },
   { key: 'quick', name: 'Quick pen' },
   { key: 'neat', name: 'Neat print' },
   { key: 'looped', name: 'Looped' },
@@ -57,7 +58,7 @@ export function Settings({ cover, hand, onCover, onHand, beforeBackup, onRestore
       </fieldset>
       <fieldset>
         <legend>Handwriting for this day and new days</legend>
-        <div className="choices three">
+        <div className="choices two">
           {HANDS.map((h) => (
             <label key={h.key} className="choice">
               <input type="radio" name="hand" checked={hand === h.key} onChange={() => onHand(h.key)} />

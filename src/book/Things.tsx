@@ -1,0 +1,63 @@
+import { memo, useEffect, useState } from 'react'
+import { acrossX } from '../diary/place'
+import { PAGE_W, type Day, type Photo, type Stroke } from '../diary/types'
+import { inkPath } from './ink'
+import { PhotoPiece } from './PhotoPiece'
+
+export interface ThingActions {
+  movable: boolean
+  /** One page showing: photos must stay on it. */
+  single: boolean
+  /** `x` is measured across both pages. */
+  onPhoto: (id: string, patch: Partial<Photo>, first: boolean) => void
+  onRemove: (id: string) => void
+}
+
+const InkStroke = memo(({ stroke, shift }: { stroke: Stroke; shift: number }) => (
+  <path className={`ink-${stroke.ink}`} d={inkPath(stroke)} transform={shift ? `translate(${shift})` : undefined} />
+))
+
+/**
+ * Photos and drawings for two facing pages, on one surface over both, so nothing stops at the spine.
+ * `page` is the page whose left edge lines up with the container.
+ */
+export const Things = memo(function Things({ day, page, actions }: { day: Day; page: number; actions?: ThingActions }) {
+  const [selected, setSelected] = useState<string | null>(null)
+  const left = page & ~1
+  const pair = [left, left + 1].filter((i) => day.pages[i])
+
+  useEffect(() => {
+    if (!selected) return
+    const away = (e: PointerEvent) => {
+      if (!(e.target as Element).closest('.photo')) setSelected(null)
+    }
+    window.addEventListener('pointerdown', away)
+    return () => window.removeEventListener('pointerdown', away)
+  }, [selected])
+
+  const bounds: [number, number] = actions?.single ? [(page % 2) * PAGE_W + 20, (page % 2) * PAGE_W + PAGE_W - 20] : [20, 2 * PAGE_W - 20]
+
+  return (
+    <div className="things" style={{ left: -(page % 2) * PAGE_W }}>
+      {pair.flatMap((i) =>
+        day.pages[i].photos.map((photo) => (
+          <PhotoPiece
+            key={photo.id}
+            photo={photo}
+            x={acrossX(i, photo.x)}
+            bounds={bounds}
+            readOnly={!actions}
+            movable={!!actions?.movable}
+            selected={selected === photo.id}
+            onSelect={() => setSelected(photo.id)}
+            onChange={(patch, first) => actions?.onPhoto(photo.id, patch, first)}
+            onRemove={() => actions?.onRemove(photo.id)}
+          />
+        )),
+      )}
+      <svg className="ink" viewBox="0 0 1080 660" aria-hidden="true">
+        {pair.flatMap((i) => day.pages[i].strokes.map((s) => <InkStroke key={s.id} stroke={s} shift={acrossX(i, 0)} />))}
+      </svg>
+    </div>
+  )
+})
