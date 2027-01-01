@@ -1,12 +1,10 @@
 import { acrossX } from '../diary/place'
 import { join, rightToLeft, written, type Styled } from '../diary/styled'
-import type { PageData, Photo } from '../diary/types'
+import { LINE_W, LINE_X, type PageData, type Photo } from '../diary/types'
 import { flowText, type Fits } from './flow'
 
 /** Where typed lines sit on the page. */
-const LEFT = 44
 const TOP = 70
-export const WIDTH = 452
 const ROW = 33
 const ROWS = 16
 /** Where the letters of a line stand within its row. */
@@ -58,26 +56,26 @@ interface Band {
 }
 
 /** Gives up the room beside a band when it is too narrow for words. */
-const trimmed = (band: Band): Band => ({ ...band, from: band.from < LEAST ? 0 : band.from, to: WIDTH - band.to < LEAST ? WIDTH : band.to })
+const trimmed = (band: Band, wide: number): Band => ({ ...band, from: band.from < LEAST ? 0 : band.from, to: wide - band.to < LEAST ? wide : band.to })
 
-function bandOf(photo: Photo): Band | null {
+function bandOf(photo: Photo, wide: number): Band | null {
   const shape = corners(photo)
   const rows = Array.from({ length: ROWS }, (_, r) => r).filter((r) => {
     const hit = reach(shape, r * ROW + INK_TOP, r * ROW + INK_BOTTOM)
-    return hit && hit[1] + AIR > 0 && hit[0] - AIR < WIDTH
+    return hit && hit[1] + AIR > 0 && hit[0] - AIR < wide
   })
   if (!rows.length) return null
   const xs = shape.map(([x]) => x)
   // Whole steps, so words hold still while a photo moves by a hair.
   const from = Math.floor((Math.min(...xs) - AIR) / 8) * 8
   const to = Math.ceil((Math.max(...xs) + AIR) / 8) * 8
-  return trimmed({ first: rows[0], last: rows.at(-1)!, from, to })
+  return trimmed({ first: rows[0], last: rows.at(-1)!, from, to }, wide)
 }
 
-const fills = (b: Band) => b.from === 0 && b.to === WIDTH
+const fills = (b: Band, wide: number) => b.from === 0 && b.to === wide
 
 /** Photos lying over each other share one edge. */
-function merged(bands: Band[]): Band[] {
+function merged(bands: Band[], wide: number): Band[] {
   const out: Band[] = []
   for (let band of bands) {
     for (let i = 0; i < out.length; ) {
@@ -88,9 +86,9 @@ function merged(bands: Band[]): Band[] {
         last: Math.max(band.last, other.last),
         from: Math.min(band.from, other.from),
         to: Math.max(band.to, other.to),
-      })
+      }, wide)
       // Not when that would take away all the room either of them leaves.
-      if (!touch || (fills(both) && !(fills(band) && fills(other)))) {
+      if (!touch || (fills(both, wide) && !(fills(band, wide) && fills(other, wide)))) {
         i++
         continue
       }
@@ -107,7 +105,7 @@ function merged(bands: Band[]): Band[] {
  * The gaps that photos leave in a page's lines, including photos reaching over from the facing page.
  * Words run on both sides of a photo wherever there is room for them.
  */
-export function gapsOn(pages: PageData[], page: number): Gap[] {
+export function gapsOn(pages: PageData[], page: number, wide = LINE_W): Gap[] {
   const left = Array<number>(ROWS).fill(0)
   const right = Array<number>(ROWS).fill(0)
   const gaps: Gap[] = []
@@ -115,13 +113,13 @@ export function gapsOn(pages: PageData[], page: number): Gap[] {
   const oneSide = rightToLeft(pages[page]?.text ?? '')
   const bands = [page & ~1, page | 1].flatMap((i) =>
     (pages[i]?.photos ?? []).flatMap((photo) => {
-      const band = bandOf({ ...photo, x: acrossX(i, photo.x) - acrossX(page, 0) - LEFT, y: photo.y - TOP })
+      const band = bandOf({ ...photo, x: acrossX(i, photo.x) - acrossX(page, 0) - LINE_X, y: photo.y - TOP }, wide)
       if (!band) return []
       if (!oneSide) return band
-      return band.from >= WIDTH - band.to ? { ...band, to: WIDTH } : { ...band, from: 0 }
+      return band.from >= wide - band.to ? { ...band, to: wide } : { ...band, from: 0 }
     }),
   )
-  const shared = merged(bands).sort((a, b) => a.from - b.from)
+  const shared = merged(bands, wide).sort((a, b) => a.from - b.from)
   for (let row = 0; row < ROWS; row++) {
     const taken: [number, number][] = []
     for (const { first, last, from, to } of shared) {
@@ -132,7 +130,7 @@ export function gapsOn(pages: PageData[], page: number): Gap[] {
     }
     for (const [from, to] of taken) {
       if (!from) left[row] = to
-      else if (to === WIDTH) right[row] = WIDTH - from
+      else if (to === wide) right[row] = wide - from
       else gaps.push({ side: 'middle', row, rows: 1, from, width: to - from })
     }
   }

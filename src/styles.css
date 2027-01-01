@@ -527,12 +527,13 @@ footer {
   border-radius: 0 6px 6px 0;
   box-shadow: inset -2px 0 var(--rule), inset -5px 0 var(--paper), inset -6px 0 var(--rule);
 }
-.page::before {
-  content: '';
+.rules {
   position: absolute;
-  inset: 66px 0 auto;
-  height: 528px;
-  background: linear-gradient(transparent 31.4px, var(--rule) 31.4px) 0 0 / 100% 33px;
+  inset: 0;
+  fill: none;
+  stroke: var(--rule);
+  stroke-width: 1.6;
+  pointer-events: none;
 }
 /* Drawings and photos for both pages. The paper, and all that lies on it, curves down into the spine. */
 .things {
@@ -604,13 +605,19 @@ footer {
   position: absolute;
   left: 44px;
   top: 66px;
-  width: 452px;
+  width: 478px;
   height: 528px;
   margin: 0;
   translate: 0 4px;
   filter: url(#by-hand);
   /* Every handwriting sits on this one baseline, so mixed lines stay on the ruled lines. */
   font: 25px/33px 'Shadows Into Light', cursive;
+}
+.page.left :is(.writing, .hint) {
+  filter: url(#by-hand) url(#curve-left);
+}
+.page.right :is(.writing, .hint) {
+  filter: url(#by-hand) url(#curve-right);
 }
 .writing {
   height: 540px;

@@ -2,6 +2,7 @@ import { BookX, CalendarDays, Settings2 } from 'lucide-react'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { Book, type CoverState } from './book/Book'
 import { flowAround, gapsOn, sameGaps } from './book/around'
+import { MAP, MAPS, REACH } from './book/curve'
 import { flowText, type Fits } from './book/flow'
 import { holdBelow, keepPlaces } from './book/hold'
 import { loadHands, pageFits, spaceWidth, spotAfter } from './book/measure'
@@ -19,7 +20,7 @@ import { blankPage, isBlankDay, isBlankPage, longDate, todayKey } from './diary/
 import { placePhoto } from './diary/place'
 import { marksOf, rewrite, styledOf, withStyled, type Styled } from './diary/styled'
 import { clearUnusedPhotos } from './diary/store'
-import type { Day, Glow, Mark, Marks, PageData, Pen, Photo, Shape, Tool } from './diary/types'
+import { LINE_W, type Day, type Glow, type Mark, type Marks, type PageData, type Pen, type Photo, type Shape, type Tool } from './diary/types'
 import { useDiary } from './diary/useDiary'
 
 const OPEN_MS = 1100
@@ -46,8 +47,21 @@ const roomOn = (pages: PageData[]): Fits => {
 
 const allPages = (pages: PageData[]) => pages.map((_, i) => i)
 
+/** Lines used to be shorter. Words fill the longer ones, and what was written apart stays where it was put. */
+const widened = (day: Day): Day => {
+  const { pages, lines = 452 } = day
+  if (lines === LINE_W) return day
+  const keep = (i: number, text: Styled) => {
+    const [old, next] = [gapsOn(pages, i, lines), gapsOn(pages, i)]
+    return keepPlaces(text, (s) => spotAfter(s, old, lines), (s) => spotAfter(s, next), spaceWidth)
+  }
+  const words = pages.map((p) => styledOf(p, day))
+  return { ...withStyled(day, blankPage, flowAround(words, allPages(pages), roomOn(pages), keep)), lines: LINE_W }
+}
+
 /** Days from before words ran around photos may hold more than now fits. Only what has no room moves on. */
-const settled = (day: Day): Day => {
+const settled = (stored: Day): Day => {
+  const day = widened(stored)
   if (!day.pages.some((p) => p.photos.length)) return day
   const fits = roomOn(day.pages)
   const words = day.pages.map((p) => styledOf(p, day))
@@ -59,9 +73,8 @@ const shortcut = (e: KeyboardEvent): Mark | undefined =>
   (e.shiftKey ? { h: 'glow', x: 'strike' } as const : { b: 'bold', u: 'under' } as const)[e.key.toLowerCase() as never]
 
 export function App() {
-  const diary = useDiary()
-  const { day, current, dates, prefs, setPrefs, show, edit, flush, refreshDates } = diary
-  const load = useCallback(async (date: string) => settled(await diary.load(date)), [diary.load])
+  const diary = useDiary(settled)
+  const { day, current, dates, prefs, setPrefs, show, load, edit, flush, refreshDates } = diary
   const [page, setPage] = useState(0)
   const [cover, setCover] = useState<CoverState>('closed')
   const [failed, setFailed] = useState(false)
@@ -540,6 +553,19 @@ export function App() {
           <feColorMatrix values="0 0 0 0 0  0 0 0 0 0  0 0 0 0 0  1.2 0 0 0 0.45" result="flow" />
           <feComposite in="bent" in2="flow" operator="in" />
         </filter>
+        {/* Writing follows the paper as it curves down into the spine. */}
+        {(['left', 'right'] as const).map((side) => (
+          <filter key={side} id={`curve-${side}`} filterUnits="userSpaceOnUse" {...MAP} colorInterpolationFilters="sRGB">
+            {/* Without the picture, everything stays where it is. */}
+            <feFlood floodColor="rgb(128,128,128)" result="flat" />
+            <feImage href={MAPS[side]} {...MAP} preserveAspectRatio="none" result="slope" />
+            <feMerge result="paper">
+              <feMergeNode in="flat" />
+              <feMergeNode in="slope" />
+            </feMerge>
+            <feDisplacementMap in="SourceGraphic" in2="paper" scale={REACH} xChannelSelector="R" yChannelSelector="G" />
+          </filter>
+        ))}
         {/* Ragged edges of torn paper. */}
         <filter id="torn" x="-5%" y="-5%" width="110%" height="110%">
           <feTurbulence type="fractalNoise" baseFrequency="0.09" numOctaves="3" seed="4" />

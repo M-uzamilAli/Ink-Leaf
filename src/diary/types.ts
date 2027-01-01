@@ -116,8 +116,13 @@ export interface Day {
   hand: HandKey
   ink: InkKey
   pages: PageData[]
+  /** How long the lines were when this was written. Missing means 452, from before they reached for the spine. */
+  lines?: number
   updatedAt: number
 }
 
 export const PAGE_W = 540
 export const PAGE_H = 660
+/** Where typed lines start on a page, and how long they are. */
+export const LINE_X = 44
+export const LINE_W = 478

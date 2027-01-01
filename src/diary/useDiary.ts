@@ -28,8 +28,8 @@ function readPrefs(): Prefs {
 
 export type SaveState = 'saved' | 'saving' | 'error'
 
-/** Holds the open day and saves it shortly after every change. */
-export function useDiary() {
+/** Holds the open day and saves it shortly after every change. `prepare` makes days from older versions fit today's pages. */
+export function useDiary(prepare: (day: Day) => Day) {
   const [prefs, setPrefsState] = useState(readPrefs)
   const [day, setDay] = useState<Day>(() => blankDay(todayKey(), prefs.hand, prefs.ink))
   const [dates, setDates] = useState<string[]>([])
@@ -55,8 +55,8 @@ export function useDiary() {
   }, [])
 
   const load = useCallback(
-    async (date: string) => (await readDay(date)) ?? blankDay(date, prefsRef.current.hand, prefsRef.current.ink),
-    [],
+    async (date: string) => prepare((await readDay(date)) ?? blankDay(date, prefsRef.current.hand, prefsRef.current.ink)),
+    [prepare],
   )
 
   const refreshDates = useCallback(async () => setDates(await readDates()), [])

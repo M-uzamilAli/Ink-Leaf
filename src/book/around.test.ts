@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { blankPage } from '../diary/day'
 import { written, type Styled } from '../diary/styled'
-import type { PageData, Photo } from '../diary/types'
+import { LINE_W, type PageData, type Photo } from '../diary/types'
 import { flowAround, gapsOn } from './around'
 
 const photo = (p: Partial<Photo>): Photo => ({ id: 'a', blobId: 'b', x: 270, y: 300, width: 200, ratio: 0.7, tilt: 0, caption: '', ...p })
@@ -28,7 +28,7 @@ describe('gaps that photos leave', () => {
     expect(solid(pages, 1)[0].side).toBe('left')
   })
   it('leaves lines empty beside a very wide photo', () =>
-    expect(solid(withPhotos([photo({ width: 440 })]), 0).every((g) => g.width === 452)).toBe(true))
+    expect(solid(withPhotos([photo({ width: 440 })]), 0).every((g) => g.width === LINE_W)).toBe(true))
   it('gives words a straight edge beside a tilted photo', () => {
     expect(solid(withPhotos([photo({ x: 400, tilt: 20 })]), 0)).toHaveLength(1)
     expect(solid(withPhotos([photo({ x: 140, tilt: -6 })]), 0)).toHaveLength(1)
@@ -39,7 +39,7 @@ describe('gaps that photos leave', () => {
     expect(new Set(gaps.map((g) => `${g.side} ${g.from} ${g.width}`)).size).toBe(1)
     expect(gaps[0].side).toBe('middle')
     expect(gaps[0].from).toBeGreaterThanOrEqual(76)
-    expect(gaps[0].from! + gaps[0].width).toBeLessThanOrEqual(452 - 76)
+    expect(gaps[0].from! + gaps[0].width).toBeLessThanOrEqual(LINE_W - 76)
   })
   it('has room on both sides of a new photo, at any of its tilts', () => {
     for (const tilt of [-4, -2, 2, 4]) expect(solid(withPhotos([photo({ width: 250, ratio: 0.75, tilt })]), 0).every((g) => g.side === 'middle')).toBe(true)

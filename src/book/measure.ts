@@ -1,18 +1,19 @@
 import { written, type Styled } from '../diary/styled'
-import type { Pen } from '../diary/types'
-import { WIDTH, type Gap } from './around'
+import { LINE_W, type Pen } from '../diary/types'
+import type { Gap } from './around'
 import { paintText, type Hop } from './editing'
 
 let probe: HTMLDivElement | undefined
 
 /** A hidden copy of the real writing area. */
-function copy() {
+function copy(wide: number) {
   if (!probe) {
     probe = document.createElement('div')
     probe.className = 'writing writing-probe'
     probe.setAttribute('aria-hidden', 'true')
     document.body.append(probe)
   }
+  probe.style.width = `${wide}px`
   return probe
 }
 
@@ -20,10 +21,10 @@ const ROW = 33
 const known = new WeakMap<Styled, { key: string; hops: Hop[] }>()
 
 /** Works out on the hidden copy which words have to get past a photo in the middle of a line. */
-function lay(text: Styled, gaps: Gap[]): Hop[] {
-  const probe = copy()
+function lay(text: Styled, gaps: Gap[], wide = LINE_W): Hop[] {
+  const probe = copy(wide)
   const middles = gaps.filter((g) => g.side === 'middle').sort((a, b) => a.row - b.row || a.from! - b.from!)
-  const key = JSON.stringify(gaps)
+  const key = wide + JSON.stringify(gaps)
   const before = known.get(text)
   const hops = before?.key === key ? before.hops : []
   paintText(probe, text, gaps, hops)
@@ -60,7 +61,7 @@ function lay(text: Styled, gaps: Gap[]): Hop[] {
   middles.forEach(({ row, from, width }, i) => {
     const to = from! + width
     const next = middles[i + 1]
-    const lineEnd = WIDTH - gaps.reduce((w, g) => (g.side === 'right' && g.row <= row && row < g.row + g.rows ? g.width : w), 0)
+    const lineEnd = wide - gaps.reduce((w, g) => (g.side === 'right' && g.row <= row && row < g.row + g.rows ? g.width : w), 0)
     // The first word on or after this line that reaches the photo.
     let low = 0
     let high = words.length
@@ -92,16 +93,16 @@ export const paint = (el: HTMLElement, text: Styled, gaps: Gap[]) => paintText(e
 
 /** Answers "does this text fit on one page?" */
 export function pageFits(text: Styled, gaps: Gap[]) {
-  const probe = copy()
   lay(text, gaps)
+  const probe = copy(LINE_W)
   // Tails of letters on the last line may hang a little lower, but never as far as another line.
   return probe.scrollHeight <= probe.clientHeight + 10
 }
 
 /** The line and distance from the left where the next letter after this text would go. */
-export function spotAfter(text: Styled, gaps: Gap[]) {
-  const probe = copy()
-  lay(text, gaps)
+export function spotAfter(text: Styled, gaps: Gap[], wide = LINE_W) {
+  lay(text, gaps, wide)
+  const probe = copy(wide)
   if (probe.lastChild?.nodeName === 'BR') probe.lastChild.remove()
   const mark = document.createElement('b')
   mark.style.cssText = 'display: inline-block; width: 0; height: 1px'

@@ -6,6 +6,7 @@ import { PAGE_W, type Day, type InkKey, type Nib, type PageData, type Point, typ
 import { Cloth } from './Cloth'
 import type { Vec } from './fold'
 import { lettersOn } from './editing'
+import { dip } from './curve'
 import { isGone, isTouched, rubStroke, smooth } from './ink'
 import { InkLine } from './InkLine'
 import { Page } from './Page'
@@ -166,14 +167,17 @@ export function Spread({ day, page, single, tools, turner, hints, back, forward,
     let drawn = false
     let heard = 0
     const pagesOfWords = takes === 'drawings' ? [] : [...root.current!.querySelectorAll<HTMLElement>('[data-page] .writing')]
-    const words = pagesOfWords.map((el) => ({
-      page: Number(el.closest<HTMLElement>('[data-page]')!.dataset.page),
-      gone: new Set<number>(),
-      letters: lettersOn(el).map((l) => {
-        const [left, middle] = at({ clientX: l.left, clientY: l.middle })
-        return { ...l, left, middle, right: at({ clientX: l.right, clientY: 0 })[0] }
-      }),
-    }))
+    const words = pagesOfWords.map((el) => {
+      const page = Number(el.closest<HTMLElement>('[data-page]')!.dataset.page)
+      return {
+        page,
+        gone: new Set<number>(),
+        letters: lettersOn(el).map((l) => {
+          const [left, middle] = at({ clientX: l.left, clientY: l.middle })
+          return { ...l, left, middle: middle + dip(page, left - acrossX(page, 0)), right: at({ clientX: l.right, clientY: 0 })[0] }
+        }),
+      }
+    })
     /** Rubbing is heard for as long as the hand moves, and louder when it moves fast. Taking something whole is heard once. */
     const sound = (kind: 'rub' | 'whisk', strength?: number) => {
       const now = performance.now()

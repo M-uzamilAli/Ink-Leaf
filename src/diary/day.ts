@@ -1,4 +1,4 @@
-import type { Day, HandKey, InkKey, PageData } from './types'
+import { LINE_W, type Day, type HandKey, type InkKey, type PageData } from './types'
 
 export const newId = () => crypto.randomUUID()
 
@@ -9,6 +9,7 @@ export const blankDay = (date: string, hand: HandKey, ink: InkKey): Day => ({
   hand,
   ink,
   pages: [blankPage(), blankPage()],
+  lines: LINE_W,
   updatedAt: 0,
 })
 

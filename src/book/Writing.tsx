@@ -1,8 +1,9 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { flushSync } from 'react-dom'
 import { catchUp, join, part, replace, veil, written, type Styled } from '../diary/styled'
-import type { HandKey, Marks, Pen } from '../diary/types'
+import { LINE_X, type HandKey, type Marks, type Pen } from '../diary/types'
 import type { Gap } from './around'
+import { dip } from './curve'
 import { offsetAt, select, selectionIn } from './editing'
 import { holdBelow } from './hold'
 import { pageFits, paint, spaceWidth, spotAfter } from './measure'
@@ -166,11 +167,18 @@ export function Writing({ index, text: page, gaps, hint, hintHand, caret, rubbed
       else now.current.tools!.onSelect(now.current.index, ...at)
     }
 
+    /** Where the pointer would be if the paper lay flat, in page units from the corner of the writing. */
+    const spotOf = (e: MouseEvent) => {
+      const box = el.getBoundingClientRect()
+      const scale = box.width / el.offsetWidth
+      const x = (e.clientX - box.left) / scale
+      return { box, scale, x, y: (e.clientY - box.top) / scale - dip(now.current.index, LINE_X + x) }
+    }
     /** The place between letters nearest to the pointer, even from out in the margin. */
     const nearest = (e: MouseEvent) => {
-      const box = el.getBoundingClientRect()
+      const { box, scale, y: down } = spotOf(e)
       const x = Math.max(box.left + 1, Math.min(box.right - 1, e.clientX))
-      const y = Math.max(box.top + 1, Math.min(box.bottom - 1, e.clientY))
+      const y = Math.max(box.top + 1, Math.min(box.bottom - 1, box.top + down * scale))
       const near = document.caretPositionFromPoint?.(x, y)
       return near && el.contains(near.offsetNode) ? offsetAt(el, near.offsetNode, near.offset) : now.current.page.text.length
     }
@@ -178,10 +186,8 @@ export function Writing({ index, text: page, gaps, hint, hintHand, caret, rubbed
     const openingAt = (e: MouseEvent, near: number): Opening | null => {
       const { page: old, gaps, tools: t } = now.current
       const pen = { ink: t!.pen.ink, hand: t!.pen.hand }
-      const box = el.getBoundingClientRect()
-      const scale = box.width / el.offsetWidth
-      const x = (e.clientX - box.left) / scale
-      const row = Math.max(0, Math.min(LAST_ROW, Math.floor((e.clientY - box.top) / scale / ROW)))
+      const { x, y } = spotOf(e)
+      const row = Math.max(0, Math.min(LAST_ROW, Math.floor(y / ROW)))
       const end = old.text.length
       const at = row > spotAfter(old, gaps).row ? end : near
       // Inside a line there are letters to go between already.

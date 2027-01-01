@@ -3,6 +3,7 @@ import { fromKey, longDate } from '../diary/day'
 import { styledOf } from '../diary/styled'
 import { PAGE_W, type Day } from '../diary/types'
 import { gapsOn, type Gap } from './around'
+import { RULES } from './curve'
 import { Things } from './Things'
 import { Writing, type CaretRequest, type WritingTools } from './Writing'
 
@@ -18,6 +19,12 @@ interface Props {
   tools?: WritingTools
 }
 
+const Rules = ({ side }: { side: 'left' | 'right' }) => (
+  <svg className="rules" viewBox="0 0 540 660" aria-hidden="true">
+    <path d={RULES[side]} />
+  </svg>
+)
+
 /** One side of a sheet of paper, with its date and typed text. */
 export const Page = memo(function Page({ day, index, left = 0, hint, caret, rubbed, tools }: Props) {
   const page = day.pages[index]
@@ -27,10 +34,16 @@ export const Page = memo(function Page({ day, index, left = 0, hint, caret, rubb
   const gaps = useMemo<Gap[]>(() => JSON.parse(gapKey), [gapKey])
   const isLeft = index % 2 === 0
   const side = isLeft ? 'left' : 'right'
-  if (!text) return <section className={`page ${side}`} style={{ left }} />
+  if (!text)
+    return (
+      <section className={`page ${side}`} style={{ left }}>
+        <Rules side={side} />
+      </section>
+    )
 
   return (
     <section className={`page ${side}`} style={{ left }} data-page={index} aria-label={`${longDate(day.date)}, page ${index + 1}`}>
+      <Rules side={side} />
       <header className={`page-head hand-${hand}`}>
         {isLeft ? <h1>{longDate(day.date)}</h1> : <span>{fromKey(day.date).getFullYear()}</span>}
       </header>
@@ -42,4 +55,8 @@ export const Page = memo(function Page({ day, index, left = 0, hint, caret, rubb
 })
 
 /** The bare side of a sheet, seen when only one page is showing. */
-export const BlankPage = () => <section className="page left" style={{ width: PAGE_W }} />
+export const BlankPage = () => (
+  <section className="page left" style={{ width: PAGE_W }}>
+    <Rules side="left" />
+  </section>
+)
