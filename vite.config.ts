@@ -1,0 +1,28 @@
+import react from '@vitejs/plugin-react'
+import { defineConfig } from 'vite'
+import { VitePWA } from 'vite-plugin-pwa'
+
+export default defineConfig({
+  plugins: [
+    react(),
+    VitePWA({
+      // A new version waits until the diary is closed, so it never reloads mid-sentence.
+      registerType: 'prompt',
+      injectRegister: 'auto',
+      workbox: { globPatterns: ['**/*.{js,css,html,svg,png,woff2}'] },
+      manifest: {
+        name: 'Ink-Leaf',
+        short_name: 'Ink-Leaf',
+        description: 'A diary you can type, draw and keep photos in.',
+        display: 'standalone',
+        theme_color: '#565A2B',
+        background_color: '#DDAAA0',
+        icons: [
+          { src: 'icon-192.png', sizes: '192x192', type: 'image/png' },
+          { src: 'icon-512.png', sizes: '512x512', type: 'image/png' },
+          { src: 'icon.svg', sizes: 'any', type: 'image/svg+xml' },
+        ],
+      },
+    }),
+  ],
+})

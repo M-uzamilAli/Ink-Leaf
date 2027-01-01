@@ -1,0 +1,110 @@
+import { useCallback, useEffect, useRef, useState } from 'react'
+import { blankDay, isBlankDay, todayKey } from './day'
+import { onDayChangedElsewhere, readDates, readDay, writeDay } from './store'
+import type { CoverKey, Day, HandKey, InkKey } from './types'
+
+export interface Prefs {
+  cover: CoverKey
+  hand: HandKey
+  ink: InkKey
+}
+
+const PREFS = 'ink-leaf-prefs'
+const DEFAULTS: Prefs = { cover: 'rose', hand: 'quick', ink: 'ink' }
+
+function readPrefs(): Prefs {
+  try {
+    return { ...DEFAULTS, ...JSON.parse(localStorage.getItem(PREFS) ?? '{}') }
+  } catch {
+    return DEFAULTS
+  }
+}
+
+export type SaveState = 'saved' | 'saving' | 'error'
+
+/** Holds the open day and saves it shortly after every change. */
+export function useDiary() {
+  const [prefs, setPrefsState] = useState(readPrefs)
+  const [day, setDay] = useState<Day>(() => blankDay(todayKey(), prefs.hand, prefs.ink))
+  const [dates, setDates] = useState<string[]>([])
+  const [saveState, setSaveState] = useState<SaveState>('saved')
+  const current = useRef(day)
+  const prefsRef = useRef(prefs)
+  const pending = useRef<Day | null>(null)
+  const timer = useRef(0)
+
+  const setPrefs = useCallback((patch: Partial<Prefs>) => {
+    prefsRef.current = { ...prefsRef.current, ...patch }
+    setPrefsState(prefsRef.current)
+    try {
+      localStorage.setItem(PREFS, JSON.stringify(prefsRef.current))
+    } catch {
+      // The choice still applies until the diary is closed.
+    }
+  }, [])
+
+  const show = useCallback((next: Day) => {
+    current.current = next
+    setDay(next)
+  }, [])
+
+  const load = useCallback(
+    async (date: string) => (await readDay(date)) ?? blankDay(date, prefsRef.current.hand, prefsRef.current.ink),
+    [],
+  )
+
+  const refreshDates = useCallback(async () => setDates(await readDates()), [])
+
+  /** Returns false if the writing could not be saved; it stays waiting for the next try. */
+  const flush = useCallback(async () => {
+    clearTimeout(timer.current)
+    const day = pending.current
+    if (!day) return true
+    try {
+      await writeDay(day)
+      if (pending.current === day) {
+        pending.current = null
+        setSaveState('saved')
+      }
+      setDates((all) => {
+        const others = all.filter((d) => d !== day.date)
+        return isBlankDay(day) ? others : [...others, day.date].sort()
+      })
+      return true
+    } catch {
+      setSaveState('error')
+      return false
+    }
+  }, [])
+
+  const edit = useCallback(
+    (change: (d: Day) => Day) => {
+      const next = { ...change(current.current), updatedAt: Date.now() }
+      show(next)
+      pending.current = next
+      setSaveState('saving')
+      clearTimeout(timer.current)
+      timer.current = window.setTimeout(flush, 400)
+    },
+    [flush, show],
+  )
+
+  useEffect(() => {
+    const leave = () => void flush()
+    document.addEventListener('visibilitychange', leave)
+    window.addEventListener('pagehide', leave)
+    const stop = onDayChangedElsewhere(async (date) => {
+      await refreshDates()
+      if (date !== current.current.date || pending.current) return
+      const fresh = await load(date)
+      if (date === current.current.date && !pending.current) show(fresh)
+    })
+    return () => {
+      document.removeEventListener('visibilitychange', leave)
+      window.removeEventListener('pagehide', leave)
+      stop()
+    }
+  }, [flush, load, refreshDates, show])
+
+  return { day, current, dates, saveState, prefs, setPrefs, show, load, edit, flush, refreshDates }
+}
