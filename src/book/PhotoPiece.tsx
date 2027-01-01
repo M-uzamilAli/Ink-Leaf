@@ -1,6 +1,7 @@
-import { Trash2, RotateCw } from 'lucide-react'
-import { useRef, useState, type KeyboardEvent, type PointerEvent } from 'react'
+import { RotateCw, Sparkles, Trash2 } from 'lucide-react'
+import { useCallback, useRef, useState, type CSSProperties, type KeyboardEvent, type PointerEvent } from 'react'
 import { PAGE_H, PAGE_W, type Photo } from '../diary/types'
+import { DecorPanel, Held, nextTint, Print } from './Decor'
 import { usePhotoUrl } from './photos'
 
 interface Props {
@@ -12,25 +13,42 @@ interface Props {
   selected: boolean
   /** False while drawing, so the pen can go over the photo. */
   movable: boolean
+  /** True when the caption can be written. */
+  typing: boolean
   readOnly: boolean
-  onSelect: () => void
+  onSelect: (on: boolean) => void
   /** `first` marks the start of a gesture, so undo steps back over the whole move. */
   onChange: (patch: Partial<Photo>, first: boolean) => void
-  /** The photo was carried and has now been let go. */
+  /** The photo, or what holds it, was laid down. */
   onDrop: () => void
   onRemove: () => void
 }
 
 const clamp = (v: number, min: number, max: number) => Math.max(min, Math.min(max, v))
 
-export function PhotoPiece({ photo, x, bounds, selected, movable, readOnly, onSelect, onChange, onDrop, onRemove }: Props) {
+export function PhotoPiece({ photo, x, bounds, selected, movable, typing, readOnly, onSelect, onChange, onDrop, onRemove }: Props) {
   const url = usePhotoUrl(photo.blobId)
   const figure = useRef<HTMLElement>(null)
   const [held, setHeld] = useState(false)
   /** While carried, a photo swings away from the direction it is pulled in. */
   const [sway, setSway] = useState(0)
+  const [decorating, setDecorating] = useState(false)
+  /** Counts new tapes and pins, so each one is seen being pressed on. */
+  const [fresh, setFresh] = useState(0)
   const send = useRef(onChange)
   send.current = onChange
+
+  const decorate = (patch: Pick<Photo, 'hold' | 'edge' | 'tint'>) => {
+    onChange(patch, true)
+    if (patch.edge) return
+    setFresh((n) => n + 1)
+    onDrop()
+  }
+  const opener = useRef<HTMLButtonElement>(null)
+  const closeDecor = useCallback(() => {
+    setDecorating(false)
+    opener.current?.focus()
+  }, [])
 
   const acrossBook = (e: { clientX: number; clientY: number }) => {
     const box = figure.current!.closest('.things')!.getBoundingClientRect()
@@ -38,10 +56,10 @@ export function PhotoPiece({ photo, x, bounds, selected, movable, readOnly, onSe
     return [(e.clientX - box.left) / scale, (e.clientY - box.top) / scale] as const
   }
 
-  const begin = (e: PointerEvent, make: (px: number, py: number) => (px: number, py: number) => Partial<Photo>, carry: boolean) => {
+  const begin = (e: PointerEvent, make: (px: number, py: number) => (px: number, py: number) => Partial<Photo>, carry: boolean, onTap?: () => void) => {
     if (e.button !== 0) return
     e.stopPropagation()
-    onSelect()
+    onSelect(true)
     const { pointerId } = e
     const change = make(...acrossBook(e))
     let first = true
@@ -67,6 +85,7 @@ export function PhotoPiece({ photo, x, bounds, selected, movable, readOnly, onSe
       clearTimeout(rest)
       setHeld(false)
       setSway(0)
+      if (first && ev.type === 'pointerup') onTap?.()
       if (carry && !first) onDrop()
     }
     window.addEventListener('pointermove', move)
@@ -74,7 +93,7 @@ export function PhotoPiece({ photo, x, bounds, selected, movable, readOnly, onSe
     window.addEventListener('pointercancel', end)
   }
 
-  const startMove = (e: PointerEvent) =>
+  const startMove = (e: PointerEvent, onTap?: () => void) =>
     begin(
       e,
       (sx, sy) => (px, py) => ({
@@ -82,6 +101,7 @@ export function PhotoPiece({ photo, x, bounds, selected, movable, readOnly, onSe
         y: clamp(photo.y + py - sy, 20, PAGE_H - 20),
       }),
       true,
+      onTap,
     )
 
   // One corner handle both resizes (distance from centre) and tilts (angle around it).
@@ -113,6 +133,7 @@ export function PhotoPiece({ photo, x, bounds, selected, movable, readOnly, onSe
       ']': { tilt: photo.tilt + 2 },
     }
     if (e.key === 'Delete' || e.key === 'Backspace') onRemove()
+    else if (e.key === 'Escape' && selected) onSelect(false)
     else if (patch[e.key]) {
       onChange(patch[e.key], !e.repeat)
       // Crossing the spine can move this element in the document, which would drop keyboard focus.
@@ -132,20 +153,29 @@ export function PhotoPiece({ photo, x, bounds, selected, movable, readOnly, onSe
         left: x,
         top: photo.y,
         width: photo.width,
+        '--w': photo.width,
         transform: `translate(-50%, -50%) rotate(${photo.tilt + sway}deg)${held ? ' scale(1.04)' : ''}`,
         pointerEvents: movable ? 'auto' : 'none',
+      } as CSSProperties}
+      onPointerDown={(e) => {
+        if (!movable) return
+        const onTape = (e.target as Element).classList.contains('tape')
+        // Pressing the tape of a chosen photo swaps it for the next one. Pulling still moves the photo.
+        if (onTape) startMove(e, selected ? () => decorate({ tint: nextTint(photo.tint) }) : undefined)
+        else onSelect(true)
       }}
     >
-      <span className="tape" aria-hidden="true" />
+      <Print edge={photo.edge} />
+      <Held key={`${photo.hold} ${photo.tint} ${fresh}`} hold={photo.hold} tint={photo.tint} fresh={fresh > 0} />
       <div
         className="photo-grip"
         style={{ aspectRatio: String(1 / photo.ratio) }}
         role={readOnly ? undefined : 'button'}
         tabIndex={readOnly || !movable ? -1 : 0}
         aria-label={`Photo${photo.caption ? `: ${photo.caption}` : ''}. Arrow keys move it, plus and minus resize it, square brackets tilt it, Delete removes it.`}
-        onFocus={onSelect}
+        onFocus={() => onSelect(true)}
         onKeyDown={onKeyDown}
-        onPointerDown={startMove}
+        onPointerDown={(e) => startMove(e)}
       >
         {url ? <img src={url} alt={photo.caption || 'Photo on this page'} draggable={false} /> : null}
         {url === null ? <span className="photo-missing">This picture is missing</span> : null}
@@ -154,11 +184,11 @@ export function PhotoPiece({ photo, x, bounds, selected, movable, readOnly, onSe
         className="caption"
         value={photo.caption}
         maxLength={40}
-        readOnly={readOnly}
-        tabIndex={readOnly || !movable ? -1 : 0}
+        readOnly={readOnly || !typing}
+        tabIndex={readOnly || !typing ? -1 : 0}
         aria-label="Photo caption"
-        placeholder={selected ? 'write a caption' : ''}
-        onFocus={onSelect}
+        placeholder={selected && typing ? 'write a caption' : ''}
+        onFocus={() => onSelect(true)}
         onChange={(e) => onChange({ caption: e.target.value }, false)}
       />
       {selected && movable ? (
@@ -166,6 +196,17 @@ export function PhotoPiece({ photo, x, bounds, selected, movable, readOnly, onSe
           <button className="photo-tool remove" aria-label="Remove photo" title="Remove photo" onClick={onRemove}>
             <Trash2 aria-hidden="true" />
           </button>
+          <button
+            ref={opener}
+            className="photo-tool decorate"
+            aria-label="Decorate the photo"
+            title="Decorate the photo"
+            aria-expanded={decorating}
+            onClick={() => setDecorating((on) => !on)}
+          >
+            <Sparkles aria-hidden="true" />
+          </button>
+          {decorating && !held ? <DecorPanel photo={photo} figure={figure} onPick={decorate} onClose={closeDecor} /> : null}
           <span className="photo-tool turn" title="Drag to resize and tilt" onPointerDown={startTurn}>
             <RotateCw aria-hidden="true" />
           </span>

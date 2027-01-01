@@ -331,7 +331,8 @@ export function App() {
         }
       }
       if (files.length > bad) {
-        setTool('write')
+        // The arrow can move photos too, so reading goes on.
+        setTool((t) => (t === 'read' ? t : 'write'))
         onSound('photo')
       }
       if (bad) setNotice(`${bad === 1 ? 'One picture' : `${bad} pictures`} could not be added. Try a JPG or PNG file.`)
@@ -351,7 +352,10 @@ export function App() {
       const typing = (e.target as Element).matches?.('input')
       if (e.key === 'PageDown') void go(1)
       else if (e.key === 'PageUp') void go(-1)
-      else if (e.key === 'Escape' && tool !== 'write') setTool('write')
+      else if (e.key === 'ArrowRight' && tool === 'read' && !typing) void go(1)
+      else if (e.key === 'ArrowLeft' && tool === 'read' && !typing) void go(-1)
+      // Puts down the pen, then the writing.
+      else if (e.key === 'Escape' && !typing && !e.isComposing && tool !== 'read') setTool(tool === 'write' ? 'read' : 'write')
       else if ((e.ctrlKey || e.metaKey) && !typing && e.key.toLowerCase() === 'z') (e.shiftKey ? redo : undo)()
       else if (e.ctrlKey && !typing && e.key.toLowerCase() === 'y') redo()
       else if ((e.ctrlKey || e.metaKey) && !typing && tool === 'write' && shortcut(e)) markRef.current(shortcut(e)!)
@@ -400,7 +404,8 @@ export function App() {
   const pickedUp = useRef<PageData[]>([])
   const thingActions = useMemo(
     () => ({
-      movable: tool === 'write',
+      movable: tool === 'write' || tool === 'read',
+      typing: tool === 'write',
       single,
       onPhoto: (id: string, patch: Partial<Photo>, undoable: boolean) => {
         if (undoable) pickedUp.current = current.current.pages
@@ -501,6 +506,11 @@ export function App() {
           <feTurbulence type="fractalNoise" baseFrequency="0.06" numOctaves="1" seed="3" />
           <feColorMatrix values="0 0 0 0 0  0 0 0 0 0  0 0 0 0 0  1.2 0 0 0 0.45" result="flow" />
           <feComposite in="bent" in2="flow" operator="in" />
+        </filter>
+        {/* Ragged edges of torn paper. */}
+        <filter id="torn" x="-5%" y="-5%" width="110%" height="110%">
+          <feTurbulence type="fractalNoise" baseFrequency="0.09" numOctaves="3" seed="4" />
+          <feDisplacementMap in="SourceGraphic" scale="11" xChannelSelector="R" yChannelSelector="G" />
         </filter>
         {/* The faster the hand, the less each letter keeps its shape. */}
         {[5, 9, 13].map((sway) => (

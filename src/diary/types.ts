@@ -23,7 +23,8 @@ export interface Run extends Pen, Marks {
   rubbed?: boolean
 }
 export type CoverKey = 'rose' | 'persimmon'
-export type Tool = 'write' | 'pen' | 'eraser'
+/** `read` is the plain arrow: nothing can be written or drawn by accident. */
+export type Tool = 'read' | 'write' | 'pen' | 'eraser'
 export type Nib = 'fine' | 'broad'
 
 /** x and y are in page units, and may run past the edge onto the facing page. The third number is pen pressure, 0 to 1. */
@@ -40,6 +41,13 @@ export interface Stroke {
   rubs?: [number, number][][]
 }
 
+/** What keeps a photo on the page. */
+export type Hold = 'tape' | 'tapes' | 'corners' | 'pin' | 'clip' | 'none'
+/** What the paper around a photo looks like. */
+export type Edge = 'print' | 'stitch' | 'stamp' | 'torn' | 'bare'
+/** Colour and pattern of the tape, corners or pin. */
+export type Tint = 'desk' | 'red' | 'gold' | 'leaf' | 'blue' | 'kraft'
+
 export interface Photo {
   id: string
   blobId: string
@@ -51,6 +59,10 @@ export interface Photo {
   ratio: number
   tilt: number
   caption: string
+  /** Missing means one plain tape on a white border. */
+  hold?: Hold
+  edge?: Edge
+  tint?: Tint
 }
 
 export interface PageData {

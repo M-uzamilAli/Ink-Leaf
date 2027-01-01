@@ -196,10 +196,10 @@ export function Spread({ day, page, single, tools, turner, hints, back, forward,
     tools.page.onFocusPage(pageAt(x))
     const stylus = e.pointerType === 'pen'
     if (stylus) stylusSeen = true
-    if (tool === 'write' && target.closest('.photo')) return
+    if (tools.things.movable && target.closest('.photo')) return
 
-    if (e.pointerType === 'touch' && (tool === 'write' || stylusSeen)) {
-      // A finger moving sideways takes the page with it; a tap still places the cursor.
+    if (tool === 'read' || (e.pointerType === 'touch' && (tool === 'write' || stylusSeen))) {
+      // While reading, or with a finger, moving sideways takes the page with it. A tap still places the cursor.
       const stop = track(
         e,
         (ev) => {
@@ -239,7 +239,7 @@ export function Spread({ day, page, single, tools, turner, hints, back, forward,
       className={`spread tool-${tool}`}
       style={{ width }}
       onPointerDown={onPointerDown}
-      onMouseDown={(e) => tool !== 'write' && e.preventDefault()}
+      onMouseDown={(e) => (tool === 'pen' || tool === 'eraser') && e.preventDefault()}
       onDragOver={(e) => e.preventDefault()}
       onDrop={(e: DragEvent) => {
         const files = [...e.dataTransfer.files]

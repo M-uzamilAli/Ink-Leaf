@@ -1,9 +1,10 @@
-import { Eraser, ImagePlus, Pen, Type, Undo2, type LucideIcon } from 'lucide-react'
+import { Eraser, ImagePlus, MousePointer2, Pen, Type, Undo2, type LucideIcon } from 'lucide-react'
 import { useEffect, useRef, useState } from 'react'
 import type { HandKey, InkKey, Mark, Marks, Nib, Pen as PenChoice, Tool } from '../diary/types'
 import { MarkButtons } from './Emphasis'
 
 const TOOLS: { key: Tool; name: string; Icon: LucideIcon }[] = [
+  { key: 'read', name: 'Just read', Icon: MousePointer2 },
   { key: 'write', name: 'Write', Icon: Type },
   { key: 'pen', name: 'Draw', Icon: Pen },
   { key: 'eraser', name: 'Erase', Icon: Eraser },

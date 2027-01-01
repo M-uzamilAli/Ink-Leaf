@@ -6,10 +6,13 @@ import { PhotoPiece } from './PhotoPiece'
 
 export interface ThingActions {
   movable: boolean
+  /** False while only reading, so captions stay as they are. */
+  typing: boolean
   /** One page showing: photos must stay on it. */
   single: boolean
   /** `x` is measured across both pages. */
   onPhoto: (id: string, patch: Partial<Photo>, first: boolean) => void
+  /** A photo, or what holds it, was laid down. */
   onDrop: () => void
   onRemove: (id: string) => void
 }
@@ -54,7 +57,7 @@ export const Things = memo(function Things({ day, page, actions }: { day: Day; p
   useEffect(() => {
     if (!selected) return
     const away = (e: PointerEvent) => {
-      if (!(e.target as Element).closest('.photo')) setSelected(null)
+      if (!(e.target as Element).closest('.photo, .decor')) setSelected(null)
     }
     window.addEventListener('pointerdown', away)
     return () => window.removeEventListener('pointerdown', away)
@@ -73,8 +76,9 @@ export const Things = memo(function Things({ day, page, actions }: { day: Day; p
             bounds={bounds}
             readOnly={!actions}
             movable={!!actions?.movable}
+            typing={!!actions?.typing}
             selected={selected === photo.id}
-            onSelect={() => setSelected(photo.id)}
+            onSelect={(on) => setSelected(on ? photo.id : null)}
             onChange={(patch, first) => actions?.onPhoto(photo.id, patch, first)}
             onDrop={() => actions?.onDrop()}
             onRemove={() => actions?.onRemove(photo.id)}
