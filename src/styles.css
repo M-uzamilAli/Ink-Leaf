@@ -1976,6 +1976,12 @@ p.nameplate {
 .result {
   font-size: 14px;
 }
+.file {
+  display: block;
+  margin-top: 8px;
+  overflow-wrap: anywhere;
+  user-select: text;
+}
 .result:not(:empty) {
   margin-top: 12px;
   font-weight: 700;

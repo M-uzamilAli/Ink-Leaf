@@ -1,6 +1,7 @@
 import { ChevronRight, Download, Lock, Upload } from 'lucide-react'
 import { useRef, useState } from 'react'
 import { parseBackup, restoreBackup, saveBackup, unlockBackup, type LockedBackup } from '../diary/backup'
+import { useFolder } from '../diary/folder'
 import { canLock, WrongKey } from '../diary/lock'
 import type { CoverKey, HandKey, Haste } from '../diary/types'
 import type { LockTask } from './LockSheet'
@@ -45,6 +46,7 @@ export function Settings({ cover, onCover, hand, haste, onHaste, sound, onSound,
   /** A backup that needs its own password before it can be restored. */
   const [asking, setAsking] = useState<LockedBackup | null>(null)
   const [words, setWords] = useState('')
+  const folder = useFolder()
 
   const run = async (work: () => Promise<string>, failed: string) => {
     setBusy(true)
@@ -140,7 +142,16 @@ export function Settings({ cover, onCover, hand, haste, onHaste, sound, onSound,
       ) : null}
       <section aria-labelledby="backup">
         <h3 id="backup">Backup</h3>
-        <p className="note">Your diary is kept only in this browser. Clearing browser data erases it, so save a copy now and then.</p>
+        {folder ? (
+          <p className="note" role="status">
+            {folder.failed
+              ? 'The file on this computer could not be written. Your writing is safe in this browser, and it tries again by itself.'
+              : `Your diary is also kept in a file on this computer as you write${folder.at ? `, last at ${folder.at.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}` : ''}.`}
+            {folder.file ? <code className="file">{folder.file}</code> : null}
+          </p>
+        ) : (
+          <p className="note">Your diary is kept only in this browser. Clearing browser data erases it, so save a copy now and then.</p>
+        )}
         <div className="actions">
           <button
             className="main"

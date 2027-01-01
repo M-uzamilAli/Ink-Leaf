@@ -1,4 +1,4 @@
-import { heldKeys, readAllDays, readAllPhotos, readDay, readSealed, unsealDay, unsealPhoto, writeDay, writePhoto } from './store'
+import { adoptSealed, heldKeys, readAllDays, readAllPhotos, readDay, readSealed, unsealDay, unsealPhoto, writeDay, writePhoto } from './store'
 import { todayKey } from './day'
 import { openWith, WrongKey, type Box, type Keys, type Lock, type Sealed } from './lock'
 import type { Day } from './types'
@@ -64,8 +64,10 @@ async function openBackup(): Promise<Backup> {
 }
 
 /** A locked diary makes a locked backup. */
+export const currentBackup = async () => (await lockedBackup()) ?? (await openBackup())
+
 export async function saveBackup() {
-  const backup = (await lockedBackup()) ?? (await openBackup())
+  const backup = await currentBackup()
   const url = URL.createObjectURL(new Blob([JSON.stringify(backup)], { type: 'application/json' }))
   const link = document.createElement('a')
   link.href = url
@@ -110,19 +112,26 @@ export function parseBackup(text: string): Backup | LockedBackup {
   return data
 }
 
+const lockOf = ({ lock }: LockedBackup): Lock => ({ id: lock.id, password: unpackBox(lock.password), code: unpackBox(lock.code) })
+const dayOf = (d: LockedBackup['days'][number]) => ({ id: d.id, about: unpackSealed(d.about), body: unpackSealed(d.body) })
+const photoOf = (p: LockedBackup['photos'][number]) => ({ id: p.id, about: unpackSealed(p.about), iv: unpack(p.iv), blob: new Blob([unpack(p.data)]) })
+
+/** Puts a locked backup in as it is, lock and all. Only for a browser that has no diary yet. */
+export const adoptBackup = (locked: LockedBackup) => adoptSealed(lockOf(locked), locked.days.map(dayOf), locked.photos.map(photoOf))
+
 /** Opens a locked backup. Without `words` it tries the key of this diary. Throws WrongKey when it does not fit. */
 export async function unlockBackup(locked: LockedBackup, words?: string): Promise<Backup> {
-  const lock: Lock = { id: locked.lock.id, password: unpackBox(locked.lock.password), code: unpackBox(locked.lock.code) }
+  const lock = lockOf(locked)
   const held = heldKeys()
   let keys: Keys
   if (words === undefined) {
     if (held?.id !== lock.id) throw new WrongKey()
     keys = held
   } else keys = await openWith(lock, { password: words }).catch((e) => (e instanceof WrongKey ? openWith(lock, { code: words }) : Promise.reject(e)))
-  const days = await Promise.all(locked.days.map((d) => unsealDay(keys, { id: d.id, about: unpackSealed(d.about), body: unpackSealed(d.body) })))
+  const days = await Promise.all(locked.days.map((d) => unsealDay(keys, dayOf(d))))
   const photos = await Promise.all(
     locked.photos.map(async (p) => {
-      const photo = await unsealPhoto(keys, { id: p.id, about: unpackSealed(p.about), iv: unpack(p.iv), blob: new Blob([unpack(p.data)]) })
+      const photo = await unsealPhoto(keys, photoOf(p))
       return { id: photo.id, data: await toDataUrl(photo.blob) }
     }),
   )

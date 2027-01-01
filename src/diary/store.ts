@@ -71,6 +71,17 @@ export const onLockChangedElsewhere = (fn: (keys: Keys | null) => void) => liste
 
 export const onErasedElsewhere = (fn: () => void) => listen((news) => 'erased' in news && fn())
 
+/** Hears of everything this window saves. */
+let saved = () => {}
+export const onSaved = (fn: () => void) => void (saved = fn)
+
+/** Tells every window, this one too, that a day was changed by something other than its own pages. */
+export function announce(date: string) {
+  const other = new BroadcastChannel('ink-leaf')
+  other.postMessage({ day: date } satisfies News)
+  other.close()
+}
+
 /** Looks things up in one go, so the lock cannot change halfway. */
 async function looking() {
   const tx = (await db).transaction(['days', 'photos', 'sealedDays', 'sealedPhotos', 'lock', 'marks'])
@@ -90,6 +101,7 @@ async function save(mine: Keys | null, work: (tx: Changing) => Promise<unknown>)
     throw new StillLocked()
   }
   await tx.done
+  saved()
 }
 
 /** Sealing takes a moment. Waiting in line keeps older writing from landing on top of newer. */
@@ -218,12 +230,21 @@ export async function writeMark(mark: Bookmark | null) {
   })
 }
 
-/** What a locked backup holds. */
+/** What a locked backup holds. It stays sealed, so no key is needed. */
 export async function readSealed() {
-  const { tx, mine } = await looking()
-  if (!mine) return null
+  const tx = (await db).transaction(['sealedDays', 'sealedPhotos', 'lock'])
   const [lock, days, photos] = await Promise.all([tx.objectStore('lock').get('lock'), tx.objectStore('sealedDays').getAll(), tx.objectStore('sealedPhotos').getAll()])
-  return { lock: lock!, days, photos }
+  return lock ? { lock, days, photos } : null
+}
+
+/** Puts a locked diary into a browser that has none. It opens with its own password. */
+export async function adoptSealed(lock: Lock, days: SealedDay[], photos: SealedPhoto[]) {
+  const tx = (await db).transaction(['days', 'sealedDays', 'sealedPhotos', 'lock'], 'readwrite', { durability: 'strict' })
+  if ((await tx.objectStore('lock').count()) || (await tx.objectStore('days').count())) throw new Error('There is a diary here')
+  for (const d of days) void tx.objectStore('sealedDays').put(d)
+  for (const p of photos) void tx.objectStore('sealedPhotos').put(p)
+  void tx.objectStore('lock').put(lock, 'lock')
+  await tx.done
 }
 
 const sameBytes = (a: Uint8Array, b: Uint8Array) => a.length === b.length && a.every((x, i) => x === b[i])
@@ -280,6 +301,7 @@ async function carry(
       void tx.objectStore(from.photos).clear()
       finish(tx)
       await tx.done
+      saved()
       return
     }
     // Something was written meanwhile, or a copy went missing. Copies what is needed again.
@@ -365,6 +387,7 @@ export async function changeLock(from: Lock, to: Lock) {
   if ((await tx.store.get('lock'))?.id !== from.id) throw new StillLocked()
   await tx.store.put(to, 'lock')
   await tx.done
+  saved()
 }
 
 /** Everything written is gone after this, for good. */
@@ -375,4 +398,5 @@ export async function eraseDiary() {
   await tx.done
   holdKeys(null)
   channel.postMessage({ erased: true } satisfies News)
+  saved()
 }

@@ -25,6 +25,7 @@ import { placePhoto } from './diary/place'
 import { marksOf, part, rewrite, styledOf, withStyled, type Styled } from './diary/styled'
 import { clearHalfMade, clearUnusedPhotos, heldKeys, holdKeys, onErasedElsewhere, onLockChangedElsewhere, readAllDays, readLock, readMark } from './diary/store'
 import { LINE_W, SIZES, type Day, type Glow, type Mark, type Marks, type PageData, type Pen, type Photo, type Shape, type TextSize, type Tool } from './diary/types'
+import { takeFromFolder } from './diary/folder'
 import { canLock, openWith, WrongKey, type Lock } from './diary/lock'
 import { useDiary } from './diary/useDiary'
 import { useLeftAlone } from './diary/useLeftAlone'
@@ -179,6 +180,7 @@ function Diary({ onLocked }: { onLocked: () => void }) {
 
   /** Brings out today's page. */
   const arrive = useCallback(async () => {
+    await takeFromFolder()
     // Words can only be measured once their handwriting has loaded.
     await Promise.all([refreshDates(), loadHands()])
     const fresh = await load(todayKey())
@@ -196,6 +198,7 @@ function Diary({ onLocked }: { onLocked: () => void }) {
     setGate('checking')
     try {
       await clearHalfMade()
+      await takeFromFolder()
       const found = await readLock()
       setLock(found ?? null)
       if (found && heldKeys()?.id !== found.id) return setGate('locked')

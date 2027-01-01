@@ -1,10 +1,14 @@
 import react from '@vitejs/plugin-react'
 import { defineConfig } from 'vite'
 import { VitePWA } from 'vite-plugin-pwa'
+import { diaryFolder } from './diary-folder'
 
 export default defineConfig({
+  // A diary belongs to its address, so it always runs at the same one.
+  server: { port: 5180, strictPort: true },
   plugins: [
     react(),
+    diaryFolder(),
     VitePWA({
       // A new version waits until the diary is closed, so it never reloads mid-sentence.
       registerType: 'prompt',
