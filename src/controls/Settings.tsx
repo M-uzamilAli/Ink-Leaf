@@ -21,6 +21,8 @@ interface Props {
   hand: HandKey
   haste: Haste
   onHaste: (h: Haste) => void
+  sound: boolean
+  onSound: (on: boolean) => void
   beforeBackup: () => Promise<boolean>
   onRestored: () => void
   onClose: () => void
@@ -28,7 +30,7 @@ interface Props {
 
 const days = (n: number) => `${n} ${n === 1 ? 'day' : 'days'}`
 
-export function Settings({ cover, onCover, hand, haste, onHaste, beforeBackup, onRestored, onClose }: Props) {
+export function Settings({ cover, onCover, hand, haste, onHaste, sound, onSound, beforeBackup, onRestored, onClose }: Props) {
   const file = useRef<HTMLInputElement>(null)
   const [message, setMessage] = useState('')
   const [busy, setBusy] = useState(false)
@@ -70,6 +72,13 @@ export function Settings({ cover, onCover, hand, haste, onHaste, beforeBackup, o
             </label>
           ))}
         </div>
+      </fieldset>
+      <fieldset>
+        <legend>Sound</legend>
+        <label className="tick">
+          <input type="checkbox" checked={sound} onChange={(e) => onSound(e.target.checked)} />
+          Turning pages and closing the diary
+        </label>
       </fieldset>
       <section aria-labelledby="backup">
         <h3 id="backup">Backup</h3>

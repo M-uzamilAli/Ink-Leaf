@@ -3,6 +3,7 @@ import { flushSync } from 'react-dom'
 import { PAGE_H, PAGE_W, type Day } from '../diary/types'
 import { keepOnSpine, type Vec } from './fold'
 import type { LeafHandle } from './Leaf'
+import type { Sound } from './sound'
 
 export interface View {
   day: Day
@@ -20,6 +21,7 @@ interface Options {
   prepare: (direction: Direction) => Promise<View | null>
   /** Makes the turned-to page the open one. False when the current page could not be saved. */
   commit: (to: View) => Promise<boolean>
+  onSound: (sound: Sound, seconds?: number) => void
 }
 
 type Phase = 'idle' | 'held' | 'moving'
@@ -32,11 +34,11 @@ const SLOP = 6
 const grip = (y: number) => (y > PAGE_H - 110 ? PAGE_H : y < 110 ? 0 : y)
 
 /** Everything about a page in motion: following the hand, and falling either way. */
-export function useTurn({ single, prepare, commit }: Options) {
+export function useTurn({ single, prepare, commit, onSound }: Options) {
   const [job, setJob] = useState<Job | null>(null)
   const leaf = useRef<LeafHandle>(null)
-  const options = useRef({ single, prepare, commit })
-  options.current = { single, prepare, commit }
+  const options = useRef({ single, prepare, commit, onSound })
+  options.current = { single, prepare, commit, onSound }
   const m = useRef({
     phase: 'idle' as Phase,
     job: null as Job | null,
@@ -127,7 +129,9 @@ export function useTurn({ single, prepare, commit }: Options) {
     const s = m.current
     s.phase = 'moving'
     const to = s.job!.to
-    if (!(await glide(s.done, 220 + 520 * share(s.done), lift))) return
+    const ms = 220 + 520 * share(s.done)
+    options.current.onSound('turn', ms / 1000)
+    if (!(await glide(s.done, ms, lift))) return
     await options.current.commit(to)
     clear()
   }
@@ -135,7 +139,9 @@ export function useTurn({ single, prepare, commit }: Options) {
   const fallBack = async () => {
     const s = m.current
     s.phase = 'moving'
-    if (await glide(s.start, 160 + 320 * share(s.start))) clear()
+    const ms = 160 + 320 * share(s.start)
+    options.current.onSound('drop', ms / 1000)
+    if (await glide(s.start, ms)) clear()
   }
 
   /** Turns to a page that is already loaded, such as one picked in the calendar. */
@@ -144,6 +150,7 @@ export function useTurn({ single, prepare, commit }: Options) {
     if (s.phase === 'held' || s.phase === 'moving') return
     s.phase = 'moving'
     if (calm()) {
+      options.current.onSound('turn', 0.4)
       await options.current.commit(to)
       return clear()
     }
@@ -199,6 +206,7 @@ export function useTurn({ single, prepare, commit }: Options) {
       if (s.job || !view || (travelled < SLOP && !released)) return
       if (released === 'cancelled' || (travelled < SLOP && !tapTurns)) return clear()
       mount({ direction, to: view }, grip(first[1]))
+      if (!released) options.current.onSound('lift')
       view = null
       aim()
       follow(24)

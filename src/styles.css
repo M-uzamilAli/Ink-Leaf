@@ -990,6 +990,25 @@ footer {
   position: absolute;
   opacity: 0;
 }
+.tick {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-height: 44px;
+  font-size: 16px;
+  cursor: pointer;
+}
+.tick input {
+  flex: none;
+  width: 20px;
+  height: 20px;
+  margin: 0;
+  accent-color: var(--ribbon);
+}
+.tick input:focus-visible {
+  outline: 3px solid var(--ribbon);
+  outline-offset: 2px;
+}
 .haste-sample {
   font-size: 25px;
   line-height: 33px;

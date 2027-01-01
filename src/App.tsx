@@ -8,6 +8,7 @@ import { loadHands, pageFits, spotAfter } from './book/measure'
 import { importPhoto } from './book/photos'
 import type { SpreadTools } from './book/Spread'
 import type { CaretRequest } from './book/Writing'
+import { playSound, type Sound } from './book/sound'
 import { calm, useTurn, type Direction, type View } from './book/useTurn'
 import { FindDay } from './controls/FindDay'
 import { Settings } from './controls/Settings'
@@ -20,7 +21,9 @@ import type { Day, Nib, PageData, Pen, Photo, Tool } from './diary/types'
 import { useDiary } from './diary/useDiary'
 
 const OPEN_MS = 1100
-/** A little longer than the cover takes to fall shut, so it always lands before it is put to rest. */
+/** How long the cover takes to fall shut. */
+const SHUT_S = 1.2
+/** A little longer than that, so it always lands before it is put to rest. */
 const CLOSE_MS = 1300
 /** Only phones show one page at a time, since drawings and photos can cross between two open pages. */
 const NARROW = '(max-width: 559px)'
@@ -186,10 +189,12 @@ export function App() {
     return true
   }
 
-  const turner = useTurn({ single, prepare, commit })
+  const onSound = (sound: Sound, seconds?: number) => {
+    if (prefs.sound) playSound(sound, seconds)
+  }
+  const turner = useTurn({ single, prepare, commit, onSound })
   const { play, go } = turner
 
-  // A lifted corner shows a page that may no longer be next once the open page changes.
   const goToDay = useCallback(
     async (date: string) => {
       if (date === current.current.date) return
@@ -402,6 +407,7 @@ export function App() {
 
   const closeCover = async () => {
     if (!(await flush())) return notSaved()
+    onSound('close', calm() ? 0 : SHUT_S)
     if (!calm()) {
       setCover('closing')
       await wait(CLOSE_MS)
@@ -520,6 +526,11 @@ export function App() {
           hand={prefs.hand}
           haste={prefs.haste}
           onHaste={(h) => setPrefs({ haste: h })}
+          sound={prefs.sound}
+          onSound={(on) => {
+            setPrefs({ sound: on })
+            if (on) playSound('turn', 0.6)
+          }}
           beforeBackup={flush}
           onRestored={() => void Promise.all([refreshDates(), load(day.date).then(show)])}
           onClose={() => setSheet(null)}

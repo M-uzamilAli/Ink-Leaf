@@ -8,10 +8,11 @@ export interface Prefs {
   hand: HandKey
   ink: InkKey
   haste: Haste
+  sound: boolean
 }
 
 const PREFS = 'ink-leaf-prefs'
-const DEFAULTS: Prefs = { cover: 'rose', hand: 'neat', ink: 'ink', haste: 'natural' }
+const DEFAULTS: Prefs = { cover: 'rose', hand: 'neat', ink: 'ink', haste: 'natural', sound: true }
 
 function readPrefs(): Prefs {
   try {
