@@ -165,15 +165,17 @@ function Diary({ onLocked }: { onLocked: () => void }) {
   }, [current])
 
   const unnamed = prefs.name === null
+  /** What a new owner has written on the cover so far. It stays once the book opens. */
+  const [signed, setSigned] = useState('')
   const openCover = useCallback(async () => {
-    if (unnamed) setPrefs({ name: '' })
+    if (unnamed) setPrefs({ name: signed.trim() })
     if (!calm()) {
       setCover('opening')
       await wait(OPEN_MS)
     }
     setCover('open')
     startWriting()
-  }, [setPrefs, startWriting, unnamed])
+  }, [setPrefs, signed, startWriting, unnamed])
 
   /** Brings out today's page. */
   const arrive = useCallback(async () => {
@@ -303,6 +305,14 @@ function Diary({ onLocked }: { onLocked: () => void }) {
   )
   const turner = useTurn({ single, prepare, commit, onSound })
   const { play, go } = turner
+
+  // Sent from the settings to change the name, so the cursor waits in its field once the page lies flat.
+  const [toName, setToName] = useState(false)
+  useEffect(() => {
+    if (!toName || sheet || turner.job || apart?.at !== 'name') return
+    setToName(false)
+    if (matchMedia('(pointer: fine)').matches) document.querySelector<HTMLInputElement>('.naming input')?.focus()
+  }, [apart, sheet, toName, turner.job])
 
   const goToDay = useCallback(
     async (date: string) => {
@@ -831,9 +841,9 @@ function Diary({ onLocked }: { onLocked: () => void }) {
             onTakeOut: () => setPrefs({ bookmark: null }),
           }}
           problem={failed ? 'The diary could not be opened. Press to try again.' : null}
-          isNew={unnamed}
-          onOpenAt={(at) => (gate === 'locked' ? setSheet('credits') : void openAt({ at, page: 1 }))}
-          owner={{ name: prefs.name ?? '', title: prefs.title, hand: prefs.hand, years }}
+          onSign={unnamed && gate === 'ready' && cover === 'closed' ? setSigned : null}
+          onCredits={() => (gate === 'locked' ? setSheet('credits') : void openAt({ at: 'end', page: 1 }))}
+          owner={{ name: prefs.name ?? signed, title: prefs.title, hand: prefs.hand, years }}
           naming={{ onChange: setPrefs, onDone: () => void closeCover() }}
         />
       </main>
@@ -896,8 +906,10 @@ function Diary({ onLocked }: { onLocked: () => void }) {
           }}
           locked={!!lock}
           onLock={setSheet}
+          name={prefs.name ?? ''}
           onName={() => {
             setSheet(null)
+            setToName(true)
             if (apart?.at !== 'name') void play({ day, page: 1, apart: 'name' }, -1)
           }}
           onAbout={() => {

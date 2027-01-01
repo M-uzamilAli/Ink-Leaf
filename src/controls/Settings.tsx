@@ -1,4 +1,4 @@
-import { Download, Lock, Upload } from 'lucide-react'
+import { ChevronRight, Download, Lock, Upload } from 'lucide-react'
 import { useRef, useState } from 'react'
 import { parseBackup, restoreBackup, saveBackup, unlockBackup, type LockedBackup } from '../diary/backup'
 import { canLock, WrongKey } from '../diary/lock'
@@ -29,6 +29,8 @@ interface Props {
   onRestored: () => void
   locked: boolean
   onLock: (task: LockTask) => void
+  name: string
+  /** Goes to the page where it is changed. */
   onName: () => void
   onAbout: () => void
   onClose: () => void
@@ -36,7 +38,7 @@ interface Props {
 
 const days = (n: number) => `${n} ${n === 1 ? 'day' : 'days'}`
 
-export function Settings({ cover, onCover, hand, haste, onHaste, sound, onSound, beforeBackup, onRestored, locked, onLock, onName, onAbout, onClose }: Props) {
+export function Settings({ cover, onCover, hand, haste, onHaste, sound, onSound, beforeBackup, onRestored, locked, onLock, name, onName, onAbout, onClose }: Props) {
   const file = useRef<HTMLInputElement>(null)
   const [message, setMessage] = useState('')
   const [busy, setBusy] = useState(false)
@@ -63,6 +65,19 @@ export function Settings({ cover, onCover, hand, haste, onHaste, sound, onSound,
 
   return (
     <Sheet title="Settings" onClose={onClose}>
+      <section aria-labelledby="name">
+        <h3 id="name">Name on the cover</h3>
+        <button className="name-row" onClick={onName}>
+          {name ? (
+            <span className={`hand-${hand}`} dir="auto">
+              {name}
+            </span>
+          ) : null}
+          <span>
+            {name ? 'Change' : 'Write your name'} <ChevronRight aria-hidden="true" />
+          </span>
+        </button>
+      </section>
       <fieldset>
         <legend>Cover</legend>
         <div className="choices two">
@@ -74,9 +89,6 @@ export function Settings({ cover, onCover, hand, haste, onHaste, sound, onSound,
             </label>
           ))}
         </div>
-        <button className="plain" onClick={onName}>
-          Change the name on the cover
-        </button>
       </fieldset>
       <fieldset>
         <legend>When you type fast</legend>

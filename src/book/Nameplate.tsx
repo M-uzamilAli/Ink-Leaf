@@ -10,8 +10,13 @@ export interface Owner {
   years: string
 }
 
-/** The paper label on the cover. With `onName`, an empty label offers to write one. */
-export function Nameplate({ owner: { name, title, hand, years }, onName }: { owner: Owner; onName?: () => void }) {
+export interface Signing {
+  onChange: (name: string) => void
+  onDone: () => void
+}
+
+/** The paper label on the cover. With `signing`, the name is written straight onto it. */
+export function Nameplate({ owner: { name, title, hand, years }, signing }: { owner: Owner; signing?: Signing }) {
   return (
     <div className="nameplate">
       <span className={title ? 'its-title' : undefined} dir="auto">
@@ -19,7 +24,24 @@ export function Nameplate({ owner: { name, title, hand, years }, onName }: { own
       </span>
       {/* Long names are written smaller, so they stay on the label. Measured with the widest handwriting. */}
       <span className={`its-owner hand-${hand}`} style={{ fontSize: `calc(var(--hand) * ${Math.min(1.8, 24 / name.length)})` }} dir="auto">
-        {name || (onName ? <button onClick={onName}>Write your name</button> : null)}
+        {signing ? (
+          <input
+            value={name}
+            onChange={(e) => signing.onChange(e.target.value)}
+            onKeyDown={(e) => e.key === 'Enter' && !e.nativeEvent.isComposing && signing.onDone()}
+            placeholder="Write your name"
+            aria-label="Your name"
+            maxLength={30}
+            dir="auto"
+            autoComplete="off"
+            spellCheck={false}
+            enterKeyHint="go"
+            // On touch screens this would throw the on-screen keyboard over the book.
+            autoFocus={matchMedia('(pointer: fine)').matches}
+          />
+        ) : (
+          name
+        )}
       </span>
       <span>{years}</span>
     </div>

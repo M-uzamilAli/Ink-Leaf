@@ -34,13 +34,12 @@ interface Props extends Omit<ComponentProps<typeof Spread>, 'marked'> {
   ribbon: Ribbon
   /** Turns to the front of the book, or back from it. On a closed book, opens it there. */
   onIndex: () => void
-  /** Never opened before, so the cover offers to take a name. After that the name is changed from the settings. */
-  isNew: boolean
-  /** Opens the closed book at one of these. */
-  onOpenAt: (apart: 'name' | 'end') => void
+  /** Never opened before, so a name can be written on the cover. After that it is changed from the settings. */
+  onSign: ((name: string) => void) | null
+  onCredits: () => void
 }
 
-export function Book({ cover, problem, onOpen, ribbon, onIndex, isNew, onOpenAt, ...spread }: Props) {
+export function Book({ cover, problem, onOpen, ribbon, onIndex, onSign, onCredits, ...spread }: Props) {
   const { day, page, single, turner, apart, owner } = spread
   const stage = useRef<HTMLDivElement>(null)
   const tip = useRef<HTMLButtonElement>(null)
@@ -164,8 +163,13 @@ export function Book({ cover, problem, onOpen, ribbon, onIndex, isNew, onOpenAt,
                   </p>
                 ) : (
                   <>
-                    <Nameplate owner={owner} onName={isNew && cover === 'closed' ? () => onOpenAt('name') : undefined} />
-                    <button className="to-credits" onClick={() => onOpenAt('end')}>
+                    <Nameplate owner={owner} signing={onSign ? { onChange: onSign, onDone: onOpen } : undefined} />
+                    {onSign ? (
+                      <button className="first-open" onClick={onOpen}>
+                        Open my diary
+                      </button>
+                    ) : null}
+                    <button className="to-credits" onClick={onCredits}>
                       Credits
                     </button>
                   </>
