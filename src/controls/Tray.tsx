@@ -1,5 +1,5 @@
-import { Eraser, ImagePlus, MousePointer2, Pen, SlidersHorizontal, Type, Undo2, type LucideIcon } from 'lucide-react'
-import { useEffect, useRef, useState } from 'react'
+import { Eraser, ImagePlus, MousePointer2, Pen, Type, Undo2, type LucideIcon } from 'lucide-react'
+import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { InkLine } from '../book/InkLine'
 import { shapePoints, wavy } from '../book/shapes'
 import type { HandKey, InkKey, LineKind, Nib, Pen as PenChoice, Point, Rubber, Shape, Tool } from '../diary/types'
@@ -103,19 +103,20 @@ interface Props {
 export function Tray({ tool, nib, shape, pen, canUndo, onTool, onNib, onShape, rubber, onRubber, onPen, marking, onPhotos, onUndo }: Props) {
   const file = useRef<HTMLInputElement>(null)
   const well = useRef<HTMLDivElement>(null)
-  const [inksOpen, setInksOpen] = useState(false)
+  /** Whose choices are laid out: a tool's, or the inks. */
+  const [open, setOpen] = useState<Tool | 'inks' | null>(null)
 
   useEffect(() => {
-    if (!inksOpen) return
-    const away = (e: PointerEvent) => !well.current?.contains(e.target as Node) && setInksOpen(false)
+    if (!open) return
+    const away = (e: PointerEvent) => !well.current?.contains(e.target as Node) && setOpen(null)
     const escape = (e: KeyboardEvent) => {
       if (e.key !== 'Escape') return
       e.stopPropagation()
-      setInksOpen(false)
+      setOpen(null)
       if (well.current?.contains(document.activeElement)) well.current.querySelector('button')?.focus()
     }
     // Starting to write puts the menu away.
-    const write = () => setInksOpen(false)
+    const write = () => setOpen(null)
     addEventListener('pointerdown', away)
     addEventListener('keydown', escape, true)
     addEventListener('beforeinput', write)
@@ -124,14 +125,71 @@ export function Tray({ tool, nib, shape, pen, canUndo, onTool, onNib, onShape, r
       removeEventListener('keydown', escape, true)
       removeEventListener('beforeinput', write)
     }
-  }, [inksOpen])
+  }, [open])
 
   const pickTool = (key: Tool) => {
+    // Pressing the tool in hand again shows or hides its choices.
+    if (key === tool && choices[key]) return setOpen(open === key ? null : key)
     onTool(key)
-    // The pen and the eraser come with their choices laid out. Starting to use them puts those away.
-    setInksOpen(key === 'pen' || key === 'eraser')
+    // A tool comes with its choices laid out. Starting to use it puts them away.
+    setOpen(choices[key] ? key : null)
   }
-  const wellName = tool === 'pen' ? 'Ink, lines and shapes' : tool === 'eraser' ? 'Eraser size and kind' : 'Ink and handwriting'
+  /** Everything a tool can be set to lives on that tool. Ink is shared by writing and drawing, so it has its own place. */
+  const choices: Partial<Record<Tool, ReactNode>> = {
+    write: (
+    <>
+      <div className="pen-row" role="group" aria-label="Make words stand out">
+        <MarkButtons {...marking} />
+      </div>
+      <GlowRow {...marking} />
+      <div className="pen-row hands" role="group" aria-label="Handwriting">
+        {HANDS.map((h) => (
+          <button key={h.key} aria-label={h.name} title={h.name} aria-pressed={pen.hand === h.key} onClick={() => onPen({ hand: h.key })}>
+            <span className={`hand-${h.key} ink-${pen.ink}`}>Dear diary</span>
+          </button>
+        ))}
+      </div>
+    </>
+    ),
+    pen: (
+    <>
+      <SizeSlider name="Thickness" value={nib.size} min={1} max={THICKEST} dot={`ink-${pen.ink}`} onChange={(size) => onNib({ size })} />
+      <div className="pen-row quarters" role="group" aria-label="Line">
+        {LINES.map((l) => (
+          <button key={l.key} aria-label={l.name} title={l.name} aria-pressed={nib.line === l.key} onClick={() => onNib({ line: l.key })}>
+            <Sample size={2.5} line={l.key} width={46} points={[[3, 12, 0.5], [43, 12, 0.5]]} />
+          </button>
+        ))}
+      </div>
+      <div className="pen-row quarters" role="group" aria-label="Shape">
+        {SHAPES.map((s) => (
+          <button key={s.key} aria-label={s.name} title={s.name} aria-pressed={shape === s.key} onClick={() => onShape(s.key)}>
+            <ShapeIcon shape={s.key} />
+          </button>
+        ))}
+      </div>
+    </>
+    ),
+    eraser: (
+    <>
+      <SizeSlider name="Eraser size" value={rubber.size} min={RUBBERS[0]} max={RUBBERS[1]} dot="is-rubber" onChange={(size) => onRubber({ size })} />
+      <div className="pen-row words" role="group" aria-label="How much goes">
+        {WAYS.map((w) => (
+          <button key={w.name} title={w.hint} aria-pressed={rubber.whole === w.whole} onClick={() => onRubber({ whole: w.whole })}>
+            {w.name}
+          </button>
+        ))}
+      </div>
+      <div className="pen-row words" role="group" aria-label="What it takes">
+        {TAKES.map((t) => (
+          <button key={t.key} aria-pressed={rubber.takes === t.key} onClick={() => onRubber({ takes: t.key })}>
+            {t.name}
+          </button>
+        ))}
+      </div>
+    </>
+    ),
+  }
 
   return (
     <div
@@ -142,9 +200,19 @@ export function Tray({ tool, nib, shape, pen, canUndo, onTool, onNib, onShape, r
       onMouseDown={(e) => e.preventDefault()}
     >
       {TOOLS.map(({ key, name, Icon }) => (
-        <button key={key} aria-label={name} title={name} aria-pressed={tool === key} onClick={() => pickTool(key)}>
-          {key === 'pen' && tool === 'pen' && shape !== 'free' ? <ShapeIcon shape={shape} /> : <Icon aria-hidden="true" />}
-        </button>
+        <div key={key} className="well" ref={open === key ? well : undefined}>
+          <button
+            className={choices[key] ? 'has-choices' : undefined}
+            aria-label={name}
+            title={key === tool && choices[key] ? `${name}: press for choices` : name}
+            aria-pressed={tool === key}
+            aria-expanded={choices[key] ? open === key : undefined}
+            onClick={() => pickTool(key)}
+          >
+            {key === 'pen' && tool === 'pen' && shape !== 'free' ? <ShapeIcon shape={shape} /> : <Icon aria-hidden="true" />}
+          </button>
+          {open === key ? <div className="pens">{choices[key]}</div> : null}
+        </div>
       ))}
       <button aria-label="Add a photo" title="Add a photo" onClick={() => file.current?.click()}>
         <ImagePlus aria-hidden="true" />
@@ -161,72 +229,28 @@ export function Tray({ tool, nib, shape, pen, canUndo, onTool, onNib, onShape, r
           e.target.value = ''
         }}
       />
-      <div className="well" ref={well}>
-        <button aria-label={wellName} title={wellName} aria-expanded={inksOpen} onClick={() => setInksOpen((o) => !o)}>
-          {tool === 'eraser' ? <SlidersHorizontal aria-hidden="true" /> : <span className={`drop ink-${pen.ink}`} />}
+      <div className="well" ref={open === 'inks' ? well : undefined}>
+        <button className="ink-pot" aria-label="Ink colour" title="Ink colour" aria-expanded={open === 'inks'} onClick={() => setOpen(open === 'inks' ? null : 'inks')}>
+          <span className={`drop ink-${pen.ink}`} />
         </button>
-        {inksOpen ? (
+        {open === 'inks' ? (
           <div className="pens">
-            {tool === 'eraser' ? null : (
-              <div className="pen-row" role="group" aria-label="Ink">
-                {INKS.map((i) => (
-                  <button key={i.key} aria-label={i.name} title={i.name} aria-pressed={pen.ink === i.key} onClick={() => onPen({ ink: i.key })}>
-                    <span className={`drop ink-${i.key}`} />
-                  </button>
-                ))}
-              </div>
-            )}
-            {tool === 'eraser' ? (
-              <>
-                <SizeSlider name="Eraser size" value={rubber.size} min={RUBBERS[0]} max={RUBBERS[1]} dot="is-rubber" onChange={(size) => onRubber({ size })} />
-                <div className="pen-row words" role="group" aria-label="How much goes">
-                  {WAYS.map((w) => (
-                    <button key={w.name} title={w.hint} aria-pressed={rubber.whole === w.whole} onClick={() => onRubber({ whole: w.whole })}>
-                      {w.name}
-                    </button>
-                  ))}
-                </div>
-                <div className="pen-row words" role="group" aria-label="What it takes">
-                  {TAKES.map((t) => (
-                    <button key={t.key} aria-pressed={rubber.takes === t.key} onClick={() => onRubber({ takes: t.key })}>
-                      {t.name}
-                    </button>
-                  ))}
-                </div>
-              </>
-            ) : tool === 'pen' ? (
-              <>
-                <SizeSlider name="Thickness" value={nib.size} min={1} max={THICKEST} dot={`ink-${pen.ink}`} onChange={(size) => onNib({ size })} />
-                <div className="pen-row quarters" role="group" aria-label="Line">
-                  {LINES.map((l) => (
-                    <button key={l.key} aria-label={l.name} title={l.name} aria-pressed={nib.line === l.key} onClick={() => onNib({ line: l.key })}>
-                      <Sample size={2.5} line={l.key} width={46} points={[[3, 12, 0.5], [43, 12, 0.5]]} />
-                    </button>
-                  ))}
-                </div>
-                <div className="pen-row quarters" role="group" aria-label="Shape">
-                  {SHAPES.map((s) => (
-                    <button key={s.key} aria-label={s.name} title={s.name} aria-pressed={shape === s.key} onClick={() => onShape(s.key)}>
-                      <ShapeIcon shape={s.key} />
-                    </button>
-                  ))}
-                </div>
-              </>
-            ) : (
-              <>
-                <div className="pen-row" role="group" aria-label="Make words stand out">
-                  <MarkButtons {...marking} />
-                </div>
-                <GlowRow {...marking} />
-                <div className="pen-row hands" role="group" aria-label="Handwriting">
-                  {HANDS.map((h) => (
-                    <button key={h.key} aria-label={h.name} title={h.name} aria-pressed={pen.hand === h.key} onClick={() => onPen({ hand: h.key })}>
-                      <span className={`hand-${h.key} ink-${pen.ink}`}>Dear diary</span>
-                    </button>
-                  ))}
-                </div>
-              </>
-            )}
+            <div className="pen-row" role="group" aria-label="Ink">
+              {INKS.map((i) => (
+                <button
+                  key={i.key}
+                  aria-label={i.name}
+                  title={i.name}
+                  aria-pressed={pen.ink === i.key}
+                  onClick={() => {
+                    onPen({ ink: i.key })
+                    setOpen(null)
+                  }}
+                >
+                  <span className={`drop ink-${i.key}`} />
+                </button>
+              ))}
+            </div>
           </div>
         ) : null}
       </div>
