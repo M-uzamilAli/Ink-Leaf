@@ -4,6 +4,7 @@ import { catchUp, join, part, replace, written, type Styled } from '../diary/sty
 import type { HandKey, Pen } from '../diary/types'
 import type { Gap } from './around'
 import { offsetAt, paintText, select, selectionIn } from './editing'
+import { holdBelow } from './hold'
 import { pageFits, spaceWidth, spotAfter } from './measure'
 import { rhythm } from './pace'
 
@@ -89,7 +90,10 @@ export function Writing({ index, text: page, gaps, hint, hintHand, caret, tools 
     const el = root.current!
     if (!typing) return
 
-    const change = (from: number, to: number, added: string, typed = false) => {
+    /** Keeps what stands lower on the page in its place. */
+    const settle = (old: Styled, next: Styled, tail: number) => holdBelow(old, next, tail, (s) => spotAfter(s, now.current.gaps).row)
+
+    const change = (from: number, to: number, added: string, typed = false, hold = true) => {
       const { text: old, tools: t, index: page } = now.current
       if (from === to && !added) return
       const opened = now.current.open
@@ -98,8 +102,9 @@ export function Writing({ index, text: page, gaps, hint, hintHand, caret, tools 
         return select(el, opened.back)
       }
       setOpening(null)
-      const next = replace(old, from, to, added, t!.pen)
-      t!.onText(page, typed ? feel.current(next, from, added.length, performance.now()) : next, from + added.length)
+      const plain = replace(old, from, to, added, t!.pen)
+      const next = typed ? feel.current(plain, from, added.length, performance.now()) : plain
+      t!.onText(page, hold ? settle(old, next, old.text.length - to) : next, from + added.length)
     }
 
     /** The keyboard changed the page by itself; bring our copy in line, then paint it again. */
@@ -108,7 +113,8 @@ export function Writing({ index, text: page, gaps, hint, hintHand, caret, tools 
       const at = selectionIn(el)?.[1]
       const seen = el.textContent ?? ''
       painted.current = null
-      t!.onText(page, catchUp(old, seen, t!.pen), at ?? seen.length)
+      const caret = at ?? seen.length
+      t!.onText(page, settle(old, catchUp(old, seen, t!.pen), Math.min(seen.length - caret, old.text.length)), caret)
     }
 
     const beforeInput = (e: InputEvent) => {
@@ -121,7 +127,8 @@ export function Writing({ index, text: page, gaps, hint, hintHand, caret, tools 
         : (chosen ?? [0, 0])
       if (e.inputType.startsWith('delete')) {
         if (from === to && from === 0 && e.inputType === 'deleteContentBackward') now.current.tools!.onBackToPrevious(now.current.index)
-        else change(from, to, '')
+        // Deleting forwards from an empty line is how you pull up what is below it.
+        else change(from, to, '', false, !(e.inputType.endsWith('Forward') && now.current.text.text[from] === '\n'))
       } else if (e.inputType === 'insertParagraph' || e.inputType === 'insertLineBreak') change(from, to, '\n')
       else if (e.inputType.startsWith('insert')) {
         change(from, to, (e.data ?? e.dataTransfer?.getData('text/plain') ?? '').replace(/\r\n?/g, '\n'), e.inputType === 'insertText')
@@ -167,7 +174,7 @@ export function Writing({ index, text: page, gaps, hint, hintHand, caret, tools 
       let before = part(old, 0, at)
       let spot = spotAfter(before, gaps)
       while (at === end && spot.row < row) {
-        const longer = join(before, written('\n', t!.pen))
+        const longer = join(before, written('\n', { ...t!.pen, apart: true }))
         if (!pageFits(longer, gaps)) break
         before = longer
         spot = spotAfter(before, gaps)

@@ -3,7 +3,8 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { Book, type CoverState } from './book/Book'
 import { flowAround, gapsOn, sameGaps } from './book/around'
 import { flowText, type Fits } from './book/flow'
-import { loadHands, pageFits } from './book/measure'
+import { holdBelow } from './book/hold'
+import { loadHands, pageFits, spotAfter } from './book/measure'
 import { importPhoto } from './book/photos'
 import type { SpreadTools } from './book/Spread'
 import type { CaretRequest } from './book/Writing'
@@ -391,7 +392,10 @@ export function App() {
     if (!target || !visible || from === to || to > target.text.length) return
     remember()
     lastTyped.current = 0
-    putText(index, rewrite(styledOf(target, current.current), from, to, change), from, to)
+    const old = styledOf(target, current.current)
+    const gaps = gapsOn(current.current.pages, index)
+    const next = holdBelow(old, rewrite(old, from, to, change), old.text.length - to, (s) => spotAfter(s, gaps).row)
+    putText(index, next, from, to)
   }
 
   const closeCover = async () => {

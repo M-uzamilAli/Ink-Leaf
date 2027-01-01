@@ -1,4 +1,4 @@
-import type { Day, Pace, PageData, Pen, Run } from './types'
+import type { Day, PageData, Pen, Run } from './types'
 
 /** Text in which every stretch remembers the pen it was written with. */
 export interface Styled {
@@ -7,10 +7,10 @@ export interface Styled {
   runsOn?: PageData['runsOn']
 }
 
-/** A pen, and how hurriedly it is moving. */
-type Stroke = Pen & { pace?: Pace }
+/** A pen, and how it was used. */
+type Stroke = Omit<Run, 'n'>
 
-const samePen = (a: Stroke, b: Stroke) => a.ink === b.ink && a.hand === b.hand && a.pace === b.pace
+const samePen = (a: Stroke, b: Stroke) => a.ink === b.ink && a.hand === b.hand && a.pace === b.pace && a.apart === b.apart
 
 /** Joins neighbours written with the same pen and drops empty stretches. */
 function tidy(runs: Run[]): Run[] {
@@ -26,7 +26,7 @@ function tidy(runs: Run[]): Run[] {
 
 export const written = (text: string, pen: Stroke): Styled => ({
   text,
-  runs: text ? [{ n: text.length, ink: pen.ink, hand: pen.hand, ...(pen.pace && { pace: pen.pace }) }] : [],
+  runs: text ? [{ n: text.length, ink: pen.ink, hand: pen.hand, ...(pen.pace && { pace: pen.pace }), ...(pen.apart && { apart: true }) }] : [],
 })
 
 /** Pages from before each word kept its own pen use the day's. */

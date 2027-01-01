@@ -12,6 +12,8 @@ export type Pace = 1 | 2
 export interface Run extends Pen {
   n: number
   pace?: Pace
+  /** Line breaks left empty on purpose, so what is written below them keeps its place. */
+  apart?: boolean
 }
 export type CoverKey = 'rose' | 'persimmon'
 export type Tool = 'write' | 'pen' | 'eraser'
