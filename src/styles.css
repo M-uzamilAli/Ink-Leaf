@@ -31,7 +31,7 @@
 }
 [data-cover='persimmon'] {
   --desk: #c9652f;
-  --on-desk: #0b2224;
+  --on-desk: #fff8e8;
   --cover: #1d4643;
   --cover-deep: #153633;
   --paper: #f8eac6;
@@ -158,13 +158,11 @@ footer {
 .rail button:hover {
   background: color-mix(in srgb, var(--on-desk) 14%, transparent);
 }
-.rail button[aria-pressed='true'],
-.ink-pot {
+.rail button[aria-pressed='true'] {
   position: relative;
   color: var(--ink);
 }
-.rail button[aria-pressed='true']::before,
-.rail .ink-pot::before {
+.rail button[aria-pressed='true']::before {
   content: '';
   position: absolute;
   z-index: -1;
@@ -334,6 +332,14 @@ footer {
   background: currentColor;
   border-radius: 2px 50% 50% 50%;
   rotate: 45deg;
+}
+/* A paper rim, so every ink shows on the desk without looking like the tool in hand. */
+.ink-pot .drop {
+  box-shadow: 0 0 0 2.5px var(--paper);
+}
+.rail > button svg,
+.well > button svg.lucide {
+  stroke-width: 2.25;
 }
 .quarters {
   display: grid;
@@ -1653,8 +1659,7 @@ footer {
   .well > button {
     width: clamp(36px, calc((100vw - 10px) / 9), 44px);
   }
-  .rail button[aria-pressed='true']::before,
-  .rail .ink-pot::before {
+  .rail button[aria-pressed='true']::before {
     inset: 0;
     margin: auto;
     width: 34px;
