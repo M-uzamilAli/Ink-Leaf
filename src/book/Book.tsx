@@ -1,8 +1,9 @@
-import { useLayoutEffect, useRef, useState, type ComponentProps, type MouseEvent, type ReactNode } from 'react'
+import { useLayoutEffect, useRef, useState, type ComponentProps, type MouseEvent } from 'react'
 import { BookmarkPlus } from 'lucide-react'
 import { Cloth } from './Cloth'
-import { ContentsPage } from './ContentsPage'
+import { ApartPage } from './ApartPage'
 import { Leaf } from './Leaf'
+import { Nameplate } from './Nameplate'
 import { BlankPage, Page } from './Page'
 import { Spread } from './Spread'
 import type { Job } from './useTurn'
@@ -27,21 +28,25 @@ export interface Ribbon {
 
 interface Props extends Omit<ComponentProps<typeof Spread>, 'marked'> {
   cover: CoverState
-  title: ReactNode
+  /** Said on the cover when the diary could not be opened. */
+  problem: string | null
   onOpen: () => void
   ribbon: Ribbon
-  /** Turns to the front of the book, or back from it. */
+  /** Turns to the front of the book, or back from it. On a closed book, opens it there. */
   onIndex: () => void
+  /** Opens the closed book at one of these. */
+  onOpenAt: (apart: 'name' | 'end') => void
 }
 
-export function Book({ cover, title, onOpen, ribbon, onIndex, ...spread }: Props) {
-  const { day, page, single, turner, contents } = spread
+export function Book({ cover, problem, onOpen, ribbon, onIndex, onOpenAt, ...spread }: Props) {
+  const { day, page, single, turner, apart, owner } = spread
   const stage = useRef<HTMLDivElement>(null)
   const tip = useRef<HTMLButtonElement>(null)
   const [scale, setScale] = useState(0.8)
   const width = single ? HALF + 16 : HALF * 2
   const shut = cover !== 'open'
-  const here = !contents && ribbon.liesAt(day.date, page)
+  const atFront = !!apart && typeof apart === 'object'
+  const here = !apart && ribbon.liesAt(day.date, page)
   const first = single ? page : page & ~1
   const keepCursor = (e: MouseEvent) => e.preventDefault()
   const tail = here
@@ -82,7 +87,7 @@ export function Book({ cover, title, onOpen, ribbon, onIndex, ...spread }: Props
 
   const leaf = ({ direction, to }: Job) => {
     const left = to.page & ~1
-    const still = (index: number) => to.contents ? <ContentsPage contents={to.contents} index={index} /> : (
+    const still = (index: number) => to.apart ? <ApartPage apart={to.apart} index={index} owner={owner} /> : (
       <>
         <Page day={to.day} index={index} />
         {/* The ribbon already lies there when the page comes into view. */}
@@ -109,11 +114,11 @@ export function Book({ cover, title, onOpen, ribbon, onIndex, ...spread }: Props
           <div className="book-body" inert={shut}>
             {single ? null : <div className="half left" />}
             <div className="half right" />
-            <button className="index-tab" aria-pressed={!!contents} title={contents ? 'Back to your page' : 'All your days'} onMouseDown={keepCursor} onClick={onIndex}>
+            <button className="index-tab" aria-pressed={atFront} title={atFront ? 'Back to your page' : 'All your days'} onMouseDown={keepCursor} onClick={onIndex}>
               Index
             </button>
             <Spread {...spread} marked={here} />
-            <Cloth key={`tail ${contents ? 'contents' : day.date} ${first}`} part="tail" lies={here} left={single ? 16 : HALF} />
+            <Cloth key={`tail ${apart ? 'apart' : day.date} ${first}`} part="tail" lies={here} left={single ? 16 : HALF} />
             <button
               ref={tip}
               className={`ribbon${here ? ' is-here' : ribbon.place ? '' : ' is-loose'}`}
@@ -141,15 +146,34 @@ export function Book({ cover, title, onOpen, ribbon, onIndex, ...spread }: Props
             )}
             {turner.job ? leaf(turner.job) : null}
           </div>
+          {cover === 'closed' ? (
+            <button className="index-tab is-shut" style={{ left: width - (single ? 17 : 2) }} title="Open at the index" aria-label="Open at the index" onClick={onIndex}>
+              {/* A phone has no room beside the book for the word. */}
+              {single ? null : 'Index'}
+            </button>
+          ) : null}
           {shut ? (
             <div className="cover-leaf">
-              <button className="face front cover-front" onClick={onOpen} aria-label="Open the diary" disabled={cover !== 'closed'}>
-                {title}
-              </button>
+              <div className="face front cover-front">
+                <button className="cover-open" onClick={onOpen} aria-label="Open the diary" disabled={cover !== 'closed'} />
+                {problem ? (
+                  <p className="nameplate" role="alert">
+                    {problem}
+                  </p>
+                ) : (
+                  <>
+                    <Nameplate owner={owner} onName={cover === 'closed' ? () => onOpenAt('name') : undefined} />
+                    <nav className="cover-links" aria-label="Cover">
+                      {owner.name ? <button onClick={() => onOpenAt('name')}>Change name</button> : null}
+                      <button onClick={() => onOpenAt('end')}>Credits</button>
+                    </nav>
+                  </>
+                )}
+              </div>
               <div className="face behind half left" aria-hidden="true">
                 {single ? null : (
                   <div className="inside">
-                    {contents ? <ContentsPage contents={contents} index={0} /> : <Page day={day} index={page & ~1} />}
+                    {apart ? <ApartPage apart={apart} index={0} owner={owner} /> : <Page day={day} index={page & ~1} />}
                   </div>
                 )}
               </div>

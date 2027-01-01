@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { flushSync } from 'react-dom'
-import type { Contents } from '../diary/contents'
+import type { Apart } from '../diary/contents'
 import { PAGE_H, PAGE_W, type Day } from '../diary/types'
 import { keepOnSpine, type Vec } from './fold'
 import type { LeafHandle } from './Leaf'
@@ -9,8 +9,8 @@ import type { Sound } from './sound'
 export interface View {
   day: Day
   page: number
-  /** Set when this is the front of the book, where `page` 0 is the month and 1 the index. */
-  contents?: Contents
+  /** Set when this is not a day. At the front of the book, `page` 0 is the month and 1 the index. */
+  apart?: Apart
 }
 export type Direction = 1 | -1
 export interface Job {

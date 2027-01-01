@@ -1,6 +1,6 @@
 import { ChevronLeft, ChevronRight, Plus } from 'lucide-react'
 import { useRef, useState, type DragEvent, type MouseEvent, type PointerEvent } from 'react'
-import type { Contents } from '../diary/contents'
+import type { Apart } from '../diary/contents'
 import { newId } from '../diary/day'
 import { acrossX } from '../diary/place'
 import { PAGE_W, type Day, type InkKey, type Nib, type PageData, type Point, type Rubber, type Shape, type Stroke, type Tool } from '../diary/types'
@@ -10,7 +10,9 @@ import { lettersOn } from './editing'
 import { dip } from './curve'
 import { isGone, isTouched, rubStroke, smooth } from './ink'
 import { InkLine } from './InkLine'
-import { ContentsPage } from './ContentsPage'
+import { ApartPage } from './ApartPage'
+import type { OwnerActions } from './NamePage'
+import type { Owner } from './Nameplate'
 import { Page } from './Page'
 import { shapePoints, wavy } from './shapes'
 import { Things, type ThingActions } from './Things'
@@ -48,22 +50,24 @@ interface Props {
   addsPages: boolean
   /** The ribbon lies here. */
   marked: boolean
-  /** Set when the book lies open at its front instead of at a day. Nothing is written or drawn there. */
-  contents: Contents | null
+  /** Set when the book lies open at its front or its last page instead of at a day. Nothing is written or drawn there. */
+  apart: Apart | null
   onPick: (date: string) => void
   onMonth: (month: string) => void
+  owner: Owner
+  naming: OwnerActions
 }
 
 // Once a stylus is seen, fingers and palms stop drawing.
 let stylusSeen = false
 
 /** The open pages. One surface takes the pen, so a line can run from one page to the other. */
-export function Spread({ day, page, single, tools, turner, hints, back, forward, addsPages, marked, contents, onPick, onMonth }: Props) {
+export function Spread({ day, page, single, tools, turner, hints, back, forward, addsPages, marked, apart, onPick, onMonth, owner, naming }: Props) {
   const root = useRef<HTMLDivElement>(null)
   const ring = useRef<HTMLDivElement>(null)
   const [live, setLive] = useState<Omit<Stroke, 'id'> | null>(null)
   const [rubbed, setRubbed] = useState<Map<number, Set<number>> | null>(null)
-  const tool = contents ? 'read' : tools.tool
+  const tool = apart ? 'read' : tools.tool
   const first = single ? page : page & ~1
   const width = single ? PAGE_W : 2 * PAGE_W
   /** What the left edge of this surface measures, across both pages. */
@@ -277,7 +281,7 @@ export function Spread({ day, page, single, tools, turner, hints, back, forward,
     const target = e.target as Element
     if (target.closest('.edge')) return
     const [x] = at(e)
-    if (!contents) tools.page.onFocusPage(pageAt(x))
+    if (!apart) tools.page.onFocusPage(pageAt(x))
     const stylus = e.pointerType === 'pen'
     if (stylus) stylusSeen = true
     if (tools.things.movable && target.closest('.photo')) return
@@ -332,17 +336,17 @@ export function Spread({ day, page, single, tools, turner, hints, back, forward,
         const files = [...e.dataTransfer.files]
         if (!files.length) return
         e.preventDefault()
-        if (contents) return
+        if (apart) return
         const [x, y] = at(e)
         const index = pageAt(x)
         tools.onDropFiles(index, files, x - acrossX(index, 0), y)
       }}
     >
-      {contents ? <ContentsPage contents={contents} index={first} onPick={onPick} onMonth={onMonth} /> : <Page key={day.date + first} day={day} index={first} hint={hints?.[first % 2]} caret={tools.caret} rubbed={rubbed?.get(first)} tools={tools.page} />}
-      {single ? null : contents ? <ContentsPage contents={contents} index={1} left={PAGE_W} onPick={onPick} onMonth={onMonth} /> : <Page key={day.date + (first + 1)} day={day} index={first + 1} left={PAGE_W} hint={hints?.[1]} caret={tools.caret} rubbed={rubbed?.get(first + 1)} tools={tools.page} />}
+      {apart ? <ApartPage apart={apart} index={first} onPick={onPick} onMonth={onMonth} owner={owner} naming={naming} /> : <Page key={day.date + first} day={day} index={first} hint={hints?.[first % 2]} caret={tools.caret} rubbed={rubbed?.get(first)} tools={tools.page} />}
+      {single ? null : apart ? <ApartPage apart={apart} index={1} left={PAGE_W} onPick={onPick} onMonth={onMonth} owner={owner} naming={naming} /> : <Page key={day.date + (first + 1)} day={day} index={first + 1} left={PAGE_W} hint={hints?.[1]} caret={tools.caret} rubbed={rubbed?.get(first + 1)} tools={tools.page} />}
       {back ? <div className="edge back" {...edge(-1)} /> : null}
       {forward ? <div className="edge forward" {...edge(1)} /> : null}
-      {contents ? null : (
+      {apart ? null : (
         <>
           <Cloth key={`ribbon ${day.date} ${first}`} part="page" lies={marked} left={single ? 0 : PAGE_W} />
           <Things key={`things ${day.date} ${first >> 1}`} day={day} page={first} actions={tools.things} />

@@ -2,8 +2,7 @@ import { ChevronLeft, ChevronRight } from 'lucide-react'
 import { memo, type CSSProperties } from 'react'
 import { daysOf, monthAfter, monthName, monthOf, type Contents, type Entry } from '../diary/contents'
 import { fromKey, fullDate, todayKey } from '../diary/day'
-import { PAGE_W } from '../diary/types'
-import { Rules } from './Page'
+import { Gutter, Rules } from './Page'
 
 const weekStart = (() => {
   try {
@@ -37,7 +36,7 @@ export const ContentsPage = memo(function ContentsPage({ contents: { month, entr
     <section className={`page ${side}`} style={{ left }} aria-label={side === 'left' ? monthName(month) : `Index of ${monthName(month)}`}>
       <Rules side={side} />
       <header className="page-head hand-neat">{side === 'left' ? <h1>{monthName(month)}</h1> : <h2>Index</h2>}</header>
-      <div className="gutter" style={{ left: side === 'left' ? 0 : -PAGE_W, width: 2 * PAGE_W }} aria-hidden="true" />
+      <Gutter side={side} />
       {side === 'left' ? (
         <div className="contents">
           <Month month={month} entries={listed} onPick={onPick} />

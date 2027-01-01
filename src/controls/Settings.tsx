@@ -25,12 +25,14 @@ interface Props {
   onSound: (on: boolean) => void
   beforeBackup: () => Promise<boolean>
   onRestored: () => void
+  onName: () => void
+  onAbout: () => void
   onClose: () => void
 }
 
 const days = (n: number) => `${n} ${n === 1 ? 'day' : 'days'}`
 
-export function Settings({ cover, onCover, hand, haste, onHaste, sound, onSound, beforeBackup, onRestored, onClose }: Props) {
+export function Settings({ cover, onCover, hand, haste, onHaste, sound, onSound, beforeBackup, onRestored, onName, onAbout, onClose }: Props) {
   const file = useRef<HTMLInputElement>(null)
   const [message, setMessage] = useState('')
   const [busy, setBusy] = useState(false)
@@ -58,6 +60,9 @@ export function Settings({ cover, onCover, hand, haste, onHaste, sound, onSound,
             </label>
           ))}
         </div>
+        <button className="plain" onClick={onName}>
+          Change the name on the cover
+        </button>
       </fieldset>
       <fieldset>
         <legend>When you type fast</legend>
@@ -122,6 +127,9 @@ export function Settings({ cover, onCover, hand, haste, onHaste, sound, onSound,
           {message}
         </p>
       </section>
+      <button className="plain about" onClick={onAbout}>
+        About and credits
+      </button>
     </Sheet>
   )
 }

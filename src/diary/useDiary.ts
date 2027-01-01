@@ -5,6 +5,10 @@ import type { Bookmark, CoverKey, Day, Glow, HandKey, Haste, InkKey, Nib, Rubber
 
 export interface Prefs {
   cover: CoverKey
+  /** Whose diary it is, as written on the cover. Null until the cover has been seen once. */
+  name: string | null
+  /** What the diary is called on the cover. Empty for the usual words. */
+  title: string
   hand: HandKey
   ink: InkKey
   /** Missing means the normal size. */
@@ -18,7 +22,7 @@ export interface Prefs {
 }
 
 const PREFS = 'ink-leaf-prefs'
-const DEFAULTS: Prefs = { cover: 'rose', hand: 'neat', ink: 'ink', haste: 'natural', sound: true, glow: 'yellow', nib: { size: 4, line: 'solid' }, rubber: { size: 10, whole: false, takes: 'all' }, bookmark: null }
+const DEFAULTS: Prefs = { cover: 'rose', name: null, title: '', hand: 'neat', ink: 'ink', haste: 'natural', sound: true, glow: 'yellow', nib: { size: 4, line: 'solid' }, rubber: { size: 10, whole: false, takes: 'all' }, bookmark: null }
 
 function readPrefs(): Prefs {
   try {

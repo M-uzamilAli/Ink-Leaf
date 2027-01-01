@@ -61,6 +61,9 @@ export function entryOf(day: Day): Entry {
   return { date, title: caption ? short(caption) : photos.length ? 'A photo' : 'A drawing', ink, hand }
 }
 
+/** Where the book can lie open other than at a day: the page with the name for its cover, its front, or its very last page. */
+export type Apart = 'name' | Contents | 'end'
+
 export const monthOf = (date: string) => date.slice(0, 7)
 
 const firstOf = (month: string) => fromKey(`${month}-01`)

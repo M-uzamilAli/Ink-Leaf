@@ -25,6 +25,11 @@ export const Rules = ({ side }: { side: 'left' | 'right' }) => (
   </svg>
 )
 
+/** The shadow where the paper goes down into the spine. */
+export const Gutter = ({ side }: { side: 'left' | 'right' }) => (
+  <div className="gutter" style={{ left: side === 'left' ? 0 : -PAGE_W, width: 2 * PAGE_W }} aria-hidden="true" />
+)
+
 /** One side of a sheet of paper, with its date and typed text. */
 export const Page = memo(function Page({ day, index, left = 0, hint, caret, rubbed, tools }: Props) {
   const page = day.pages[index]
