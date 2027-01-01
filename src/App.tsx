@@ -1,4 +1,4 @@
-import { BookX, CalendarDays, Settings2 } from 'lucide-react'
+import { BookX, CalendarDays, Lock as Padlock, LockOpen, Settings2 } from 'lucide-react'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { Book, type CoverState } from './book/Book'
 import { Credits } from './book/EndPage'
@@ -25,7 +25,7 @@ import { placePhoto } from './diary/place'
 import { marksOf, part, rewrite, styledOf, withStyled, type Styled } from './diary/styled'
 import { clearHalfMade, clearUnusedPhotos, heldKeys, holdKeys, onErasedElsewhere, onLockChangedElsewhere, readAllDays, readLock, readMark } from './diary/store'
 import { LINE_W, SIZES, type Day, type Glow, type Mark, type Marks, type PageData, type Pen, type Photo, type Shape, type TextSize, type Tool } from './diary/types'
-import { openWith, WrongKey, type Lock } from './diary/lock'
+import { canLock, openWith, WrongKey, type Lock } from './diary/lock'
 import { useDiary } from './diary/useDiary'
 import { useLeftAlone } from './diary/useLeftAlone'
 
@@ -747,7 +747,7 @@ function Diary({ onLocked }: { onLocked: () => void }) {
   const years = firstYear < thisYear ? `${firstYear} – ${thisYear}` : thisYear
 
   return (
-    <div className={`desk is-${cover}${writing ? ' is-writing' : ''}${apart ? ' is-apart' : ''}${lock ? ' has-lock' : ''}`} onPointerMove={() => setWriting(false)} onPointerDown={() => setWriting(false)}>
+    <div className={`desk is-${cover}${writing ? ' is-writing' : ''}${apart ? ' is-apart' : ''}`} onPointerMove={() => setWriting(false)} onPointerDown={() => setWriting(false)}>
       <svg className="defs" aria-hidden="true">
         {/* Bends each letter by where it sits on the page, so no two are quite the same, and varies how dark the ink is. */}
         <filter id="by-hand" x="-3%" y="-3%" width="106%" height="106%" colorInterpolationFilters="sRGB">
@@ -847,9 +847,21 @@ function Diary({ onLocked }: { onLocked: () => void }) {
         <button aria-label="Settings" title="Settings" onClick={() => setSheet('settings')}>
           <Settings2 aria-hidden="true" />
         </button>
-        <button className="close-diary" aria-label="Close the diary" title="Close the diary" onClick={() => void closeCover()}>
-          <BookX aria-hidden="true" />
-        </button>
+        {/* With a password, closing is locking, so one button does both. */}
+        {lock ? null : (
+          <button className="close-diary" aria-label="Close the diary" title="Close the diary" onClick={() => void closeCover()}>
+            <BookX aria-hidden="true" />
+          </button>
+        )}
+        {lock || canLock() ? (
+          <button
+            aria-label="Lock the diary"
+            title={lock ? 'Close and lock the diary' : 'Lock the diary with a password'}
+            onClick={() => (lock ? void closeCover() : setSheet('on'))}
+          >
+            {lock ? <Padlock aria-hidden="true" /> : <LockOpen aria-hidden="true" />}
+          </button>
+        ) : null}
       </nav>
 
       {diary.saveState === 'error' ? (

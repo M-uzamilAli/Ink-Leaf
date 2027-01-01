@@ -2079,8 +2079,7 @@ p.nameplate {
     --gap: 2px;
     padding: 4px 4px 36px;
   }
-  /* A locked diary must always have a way to be shut. */
-  [data-tools='under']:not(.has-lock) .close-diary {
+  [data-tools='under'] .close-diary {
     display: none !important;
   }
 }
