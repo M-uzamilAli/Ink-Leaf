@@ -20,6 +20,8 @@ import type { Day, Nib, PageData, Pen, Photo, Tool } from './diary/types'
 import { useDiary } from './diary/useDiary'
 
 const OPEN_MS = 1100
+/** A little longer than the cover takes to fall shut, so it always lands before it is put to rest. */
+const CLOSE_MS = 1300
 /** Only phones show one page at a time, since drawings and photos can cross between two open pages. */
 const NARROW = '(max-width: 559px)'
 const wait = (ms: number) => new Promise((done) => setTimeout(done, ms))
@@ -185,11 +187,9 @@ export function App() {
   }
 
   const turner = useTurn({ single, prepare, commit })
-  const { play, go, dropPeek } = turner
+  const { play, go } = turner
 
   // A lifted corner shows a page that may no longer be next once the open page changes.
-  useEffect(() => dropPeek(), [day.date, page, single, tool, dropPeek])
-
   const goToDay = useCallback(
     async (date: string) => {
       if (date === current.current.date) return
@@ -401,8 +401,12 @@ export function App() {
   }
 
   const closeCover = async () => {
-    if (await flush()) setCover('closed')
-    else notSaved()
+    if (!(await flush())) return notSaved()
+    if (!calm()) {
+      setCover('closing')
+      await wait(CLOSE_MS)
+    }
+    setCover('closed')
   }
 
   const hints = useMemo<[string, string] | null>(

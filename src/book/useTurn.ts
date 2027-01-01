@@ -22,7 +22,7 @@ interface Options {
   commit: (to: View) => Promise<boolean>
 }
 
-type Phase = 'idle' | 'peek' | 'held' | 'moving'
+type Phase = 'idle' | 'held' | 'moving'
 
 export const calm = () => matchMedia('(prefers-reduced-motion: reduce)').matches
 const ease = (t: number) => (t < 0.5 ? 2 * t * t : 1 - (2 - 2 * t) ** 2 / 2)
@@ -31,7 +31,7 @@ const SLOP = 6
 /** Near a corner, the corner itself is what gets picked up. */
 const grip = (y: number) => (y > PAGE_H - 110 ? PAGE_H : y < 110 ? 0 : y)
 
-/** Everything about a page in motion: lifting under the mouse, following the hand, and falling either way. */
+/** Everything about a page in motion: following the hand, and falling either way. */
 export function useTurn({ single, prepare, commit }: Options) {
   const [job, setJob] = useState<Job | null>(null)
   const leaf = useRef<LeafHandle>(null)
@@ -48,7 +48,6 @@ export function useTurn({ single, prepare, commit }: Options) {
     done: [-PAGE_W, PAGE_H] as Vec,
     held: [PAGE_W, PAGE_H] as Vec,
     goal: [PAGE_W, PAGE_H] as Vec,
-    leaving: 0,
   })
 
   const paint = () => {
@@ -143,8 +142,6 @@ export function useTurn({ single, prepare, commit }: Options) {
   const play = useCallback(async (to: View, direction: Direction) => {
     const s = m.current
     if (s.phase === 'held' || s.phase === 'moving') return
-    clearTimeout(s.leaving)
-    if (s.phase === 'peek') clear()
     s.phase = 'moving'
     if (calm()) {
       await options.current.commit(to)
@@ -165,42 +162,6 @@ export function useTurn({ single, prepare, commit }: Options) {
     [play],
   )
 
-  /** The mouse is resting by the edge of the paper: only the nearest corner lifts, just enough to invite a hand. */
-  const peek = (direction: Direction, x: number, y: number) => {
-    const s = m.current
-    if (calm() || options.current.single) return
-    clearTimeout(s.leaving)
-    const lean = () => {
-      const inward = Math.max(0, direction === 1 ? PAGE_W - x : x + PAGE_W)
-      const reach = 20 + Math.min(40, inward) * 0.3
-      s.goal = [s.start[0] - direction * reach, s.start[1] + (s.edge[1] ? -reach : reach) * 0.8]
-    }
-    if (s.phase === 'peek' && s.job?.direction === direction) return lean()
-    if (s.phase !== 'idle') return
-    s.phase = 'peek'
-    const turn = ++s.turn
-    // A mouse only passing by leaves the paper alone.
-    const rested = new Promise((done) => setTimeout(done, 90))
-    void Promise.all([options.current.prepare(direction), rested]).then(([to]) => {
-      if (turn !== s.turn || s.phase !== 'peek') return
-      if (!to) return clear()
-      mount({ direction, to }, y > PAGE_H / 2 ? PAGE_H : 0)
-      lean()
-      follow(9)
-    })
-  }
-
-  const leave = () => {
-    const s = m.current
-    if (s.phase !== 'peek') return
-    clearTimeout(s.leaving)
-    s.leaving = window.setTimeout(() => {
-      if (s.phase !== 'peek') return
-      if (s.job) void fallBack()
-      else clear()
-    }, 70)
-  }
-
   /**
    * Takes hold of the page. Once the hand moves, the paper follows it until it is let go.
    * `toPaper` turns a pointer position into paper units, measured from the spine.
@@ -208,12 +169,9 @@ export function useTurn({ single, prepare, commit }: Options) {
   const grab = (direction: Direction, e: { clientX: number; clientY: number; pointerId: number }, toPaper: (e: { clientX: number; clientY: number }) => Vec, tapTurns = true) => {
     const s = m.current
     if (s.phase === 'held' || s.phase === 'moving') return
-    clearTimeout(s.leaving)
     const first = toPaper(e)
     const gain = options.current.single ? 2 : 1
     let view: View | null = null
-    const ready = s.phase === 'peek' && s.job?.direction === direction
-    if (!ready && s.job) clear()
     s.phase = 'held'
     let now = first
     let speed = 0
@@ -238,12 +196,9 @@ export function useTurn({ single, prepare, commit }: Options) {
     }
     /** The paper stays flat until the hand really moves, or a tap asks for the whole turn. */
     const lift = () => {
-      const y = grip(first[1])
-      if (s.job && s.edge[1] !== y) view = s.job.to
-      else if (s.job) return
-      if (!view || (travelled < SLOP && !released)) return
+      if (s.job || !view || (travelled < SLOP && !released)) return
       if (released === 'cancelled' || (travelled < SLOP && !tapTurns)) return clear()
-      mount({ direction, to: view }, y)
+      mount({ direction, to: view }, grip(first[1]))
       view = null
       aim()
       follow(24)
@@ -270,7 +225,6 @@ export function useTurn({ single, prepare, commit }: Options) {
     window.addEventListener('pointerup', end)
     window.addEventListener('pointercancel', end)
 
-    if (ready) return
     const turn = ++s.turn
     void options.current.prepare(direction).then((to) => {
       if (turn !== s.turn) return
@@ -283,11 +237,7 @@ export function useTurn({ single, prepare, commit }: Options) {
 
   useEffect(() => () => cancelAnimationFrame(m.current.frame), [])
 
-  const dropPeek = useCallback(() => {
-    if (m.current.phase === 'peek') clear()
-  }, [clear])
-
-  return { job, leaf, play, go, peek, leave, grab, dropPeek }
+  return { job, leaf, play, go, grab }
 }
 
 export type Turner = ReturnType<typeof useTurn>

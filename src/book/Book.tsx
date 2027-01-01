@@ -4,7 +4,7 @@ import { BlankPage, Page } from './Page'
 import { Spread } from './Spread'
 import type { Job } from './useTurn'
 
-export type CoverState = 'closed' | 'opening' | 'open'
+export type CoverState = 'closed' | 'opening' | 'open' | 'closing'
 
 const HALF = 556
 const HEIGHT = 692
@@ -68,7 +68,7 @@ export function Book({ cover, title, onOpen, onToday, ...spread }: Props) {
           </div>
           {shut ? (
             <div className="cover-leaf">
-              <button className="face front cover-front" onClick={onOpen} aria-label="Open the diary" disabled={cover === 'opening'}>
+              <button className="face front cover-front" onClick={onOpen} aria-label="Open the diary" disabled={cover !== 'closed'}>
                 {title}
               </button>
               <div className="face behind half left" aria-hidden="true">

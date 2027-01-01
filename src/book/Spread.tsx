@@ -179,9 +179,6 @@ export function Spread({ day, page, single, tools, turner, hints, back, forward,
 
   /** Tapping turns the page only on the arrows; along the edges the paper waits to be pulled. */
   const edge = (direction: Direction, arrow = false) => ({
-    onPointerEnter: (e: PointerEvent) => e.pointerType === 'mouse' && !e.buttons && turner.peek(direction, ...fromSpine(e)),
-    onPointerMove: (e: PointerEvent) => e.pointerType === 'mouse' && !e.buttons && turner.peek(direction, ...fromSpine(e)),
-    onPointerLeave: () => turner.leave(),
     onPointerDown: (e: PointerEvent) => void (e.button || turner.grab(direction, e, fromSpine, arrow)),
     // Keeps the typing cursor where it was if the page is put back down.
     onMouseDown: (e: MouseEvent) => e.preventDefault(),
