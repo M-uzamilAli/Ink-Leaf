@@ -48,8 +48,17 @@ export function Book({ cover, title, onOpen, ribbon, ...spread }: Props) {
 
   useLayoutEffect(() => {
     const el = stage.current!
+    const desk = el.closest<HTMLElement>('.desk')!
+    /** How large the book can be with the tools in this place. */
+    const roomWith = (tools: 'beside' | 'under') => {
+      desk.dataset.tools = tools
+      return Math.min(el.clientWidth / width, el.clientHeight / (HEIGHT + RIBBON), 1.7)
+    }
     const fit = () => {
-      const room = Math.min(el.clientWidth / width, el.clientHeight / (HEIGHT + RIBBON), 1.7)
+      // The tools go where the window has room to spare, which leaves the most for the book.
+      const beside = single ? 0 : roomWith('beside')
+      const under = roomWith('under')
+      const room = beside >= under ? roomWith('beside') : under
       // Whole screen pixels per ruled line, so every line on the page looks equally thick.
       const dots = LINE * devicePixelRatio
       const scale = Math.max(1, Math.floor(room * dots)) / dots
@@ -58,14 +67,14 @@ export function Book({ cover, title, onOpen, ribbon, ...spread }: Props) {
       const box = el.getBoundingClientRect()
       const [w, h] = [width * scale, HEIGHT * scale]
       const edges = { x: box.left + (box.width - w) / 2, y: box.top + (box.height - h - RIBBON * scale) / 2, w, h }
-      const desk = el.closest<HTMLElement>('.desk')!
       for (const [name, v] of Object.entries(edges)) desk.style.setProperty(`--book-${name}`, `${v}px`)
     }
     fit()
     const watch = new ResizeObserver(fit)
-    watch.observe(el)
+    // The desk's outer size stays the same while the two places are tried.
+    watch.observe(desk, { box: 'border-box' })
     return () => watch.disconnect()
-  }, [width])
+  }, [width, single])
 
   const leaf = ({ direction, to }: Job) => {
     const left = to.page & ~1

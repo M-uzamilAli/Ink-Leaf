@@ -112,11 +112,12 @@ svg.lucide {
   height: 0;
 }
 
-/* Desk: the book takes the full height, and leaves just enough beside it for a thin strip of tools. */
+/* Desk: the book takes the full height, and leaves room for the thin strips of tools beside it. */
 .desk {
   position: relative;
   height: 100%;
-  padding: 8px 50px;
+  --gap: 8px;
+  padding: 8px 64px;
   background: var(--desk);
   transition: background-color 0.4s;
 }
@@ -127,8 +128,10 @@ main {
   position: absolute;
   /* Keeps the choices above the book. */
   z-index: 2;
+  /* Shorter keys keep all seven in view on a phone held sideways. */
+  --key: clamp(34px, calc((100vh - 32px) / 7), 44px);
   /* Measured for six tools, so undo is added below without moving them. */
-  top: calc(var(--book-y) + var(--book-h) / 2 - 140px);
+  top: min(var(--book-y) + var(--book-h) / 2 - 3 * var(--key) - 8px, 100vh - 7 * var(--key) - 20px);
   padding: 8px 0;
   display: flex;
   flex-direction: column;
@@ -145,12 +148,12 @@ main {
   border-radius: 18px;
 }
 .tools {
-  left: calc(var(--book-x) - 46px);
+  left: calc(var(--book-x) - 44px - var(--gap));
   /* A double tap is for the tools, not for zooming in. */
   touch-action: manipulation;
 }
 .places {
-  left: calc(var(--book-x) + var(--book-w) + 2px);
+  left: calc(var(--book-x) + var(--book-w) + var(--gap));
 }
 .pens button {
   width: 44px;
@@ -166,7 +169,7 @@ main {
 .well > button {
   position: relative;
   width: 44px;
-  height: 44px;
+  height: var(--key);
   display: grid;
   place-items: center;
   color: color-mix(in srgb, var(--ink) 68%, var(--paper));
@@ -1654,60 +1657,69 @@ main {
   text-decoration: underline;
 }
 
-/* No room beside the book: the strips lie under it, on both sides of the ribbon. */
+/* A window taller than the book: the strips lie under it, in line with the edges of its paper. */
+.desk[data-tools='under'] {
+  /* The ribbon already leaves part of the room the strips need. */
+  padding: 8px 16px 36px;
+}
+[data-tools='under'] .rail {
+  --key: clamp(30px, calc((var(--book-w) / 2 - 32px) / 7), 44px);
+  --edge: calc(var(--book-w) * 0.0144);
+  top: calc(var(--book-y) + var(--book-h) + var(--gap));
+  padding: 0 8px;
+  flex-direction: row;
+}
+[data-tools='under'] .rail::before {
+  inset: 4px 0;
+}
+[data-tools='under'] .tools {
+  left: calc(var(--book-x) + var(--edge));
+}
+[data-tools='under'] .places {
+  left: auto;
+  right: calc(100% - var(--book-x) - var(--book-w) + var(--edge));
+}
+[data-tools='under'] .close-diary {
+  margin: 0;
+}
+[data-tools='under'] .rail > button,
+[data-tools='under'] .well > button {
+  width: var(--key);
+  height: 44px;
+}
+[data-tools='under'] .well {
+  position: static;
+}
+[data-tools='under'] .pens {
+  left: 0;
+  top: auto;
+  bottom: calc(100% + 8px);
+  translate: none;
+}
 @media (max-width: 759px) {
-  .desk {
-    padding: 4px 4px 48px;
+  .desk[data-tools='under'] {
+    --gap: 2px;
+    padding: 4px 4px 36px;
   }
-  .rail {
-    --key: clamp(30px, calc((var(--book-w) / 2 - 32px) / 7), 44px);
-    top: calc(var(--book-y) + var(--book-h) + 2px);
-    padding: 0 8px;
-    flex-direction: row;
-  }
-  .rail::before {
-    inset: 4px 0;
-  }
-  .tools {
-    left: calc(var(--book-x) + 8px);
-  }
-  .places {
-    left: auto;
-    right: calc(100% - var(--book-x) - var(--book-w) + 8px);
-  }
-  .close-diary {
+  [data-tools='under'] .close-diary {
     display: none !important;
-  }
-  .rail > button,
-  .well > button {
-    width: var(--key);
-    height: 44px;
-  }
-  .well {
-    position: static;
-  }
-  .pens {
-    left: 0;
-    top: auto;
-    bottom: calc(100% + 8px);
-    translate: none;
   }
 }
 /* One page at a time: the ribbon hangs at the left, so the tools start beside it and the rest lies above the book. */
 @media (max-width: 559px) {
-  .desk {
+  .desk[data-tools='under'] {
     padding: 48px 4px 62px;
   }
-  .rail {
+  [data-tools='under'] .rail {
     --key: clamp(30px, calc((var(--book-w) - 58px) / 7), 44px);
   }
-  .tools {
+  [data-tools='under'] .tools {
     left: calc(var(--book-x) + 38px);
   }
-  .pens {
+  [data-tools='under'] .pens {
     left: -30px;
   }
-  .places {
+  [data-tools='under'] .places {
     top: calc(var(--book-y) - 46px);
   }
 }
