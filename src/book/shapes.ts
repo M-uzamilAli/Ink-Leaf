@@ -1,9 +1,9 @@
 import type { Point, Shape } from '../diary/types'
 
-type Spot = readonly [number, number, ...number[]]
+export type Spot = readonly [number, number, ...number[]]
 
 const round = (v: number) => Math.round(v * 10) / 10
-const far = (a: Spot, b: Spot) => Math.hypot(b[0] - a[0], b[1] - a[1])
+export const far = (a: Spot, b: Spot) => Math.hypot(b[0] - a[0], b[1] - a[1])
 
 /** Evenly spaced points along a path, with how far along each one is. Corners are kept. */
 function walk(path: Spot[], gap: number) {
@@ -25,7 +25,7 @@ function walk(path: Spot[], gap: number) {
 }
 
 /** No hand draws perfectly straight. The line strays by less than its own width, and closes where it began. */
-function byHand(path: Spot[]): Point[] {
+export function byHand(path: Spot[]): Point[] {
   const { spots, length } = walk(path, 6)
   const stray = Math.min(1, length / 160)
   const slow = (2 * Math.PI * Math.max(1, Math.round(length / 210))) / length

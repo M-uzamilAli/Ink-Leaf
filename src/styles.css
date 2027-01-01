@@ -380,6 +380,12 @@ footer {
   font-size: 15px;
   white-space: nowrap;
 }
+.rail .words button:has(svg) {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+}
 .rubber-ring {
   position: absolute;
   left: 0;

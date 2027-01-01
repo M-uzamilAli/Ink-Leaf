@@ -52,6 +52,8 @@ export interface Nib {
   /** Thickness, in page units. */
   size: number
   line: LineKind
+  /** Turns shapes drawn by hand into neat ones when the pen is lifted. */
+  tidy?: boolean
 }
 
 /** x and y are in page units, and may run past the edge onto the facing page. The third number is pen pressure, 0 to 1. */

@@ -12,6 +12,7 @@ import { Page } from './Page'
 import { shapePoints, wavy } from './shapes'
 import { Things, type ThingActions } from './Things'
 import { RUB_S, type Sound } from './sound'
+import { headOn, tidy } from './tidy'
 import type { Direction, Turner } from './useTurn'
 import type { CaretRequest, WritingTools } from './Writing'
 
@@ -142,7 +143,16 @@ export function Spread({ day, page, single, tools, turner, hints, back, forward,
         const done = finished()
         // A tap is too small to hold a shape.
         if (!done.points.length || (still && shape !== 'free')) return
-        tools.onPages((all) => all.map((p, i) => (i === owner ? { ...p, strokes: [...p.strokes, { ...done, id: newId() }] } : p)), true)
+        const id = newId()
+        const redraw = (change: (strokes: Stroke[]) => Stroke[]) => tools.onPages((all) => all.map((p, i) => (i === owner ? { ...p, strokes: change(p.strokes) } : p)), true)
+        redraw((strokes) => [...strokes, { ...done, id }])
+        if (!tools.nib.tidy || shape !== 'free' || tool !== 'pen') return
+        // A step of its own, so the first undo brings back what the hand drew.
+        const neat = tidy(line.points, size)
+        if (neat) return redraw((strokes) => strokes.map((s) => (s.id === id ? { ...done, id, ruled: true, pressed: false, points: kind === 'wavy' ? wavy(neat, size) : neat } : s)))
+        const before = day.pages[owner].strokes.at(-1)
+        const arrow = headOn(before, line.points)
+        if (arrow) redraw((strokes) => strokes.flatMap((s) => (s.id === id ? [] : [s.id === before!.id ? { ...s, points: arrow } : s])))
       },
     )
   }

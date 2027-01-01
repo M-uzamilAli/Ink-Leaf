@@ -1,4 +1,4 @@
-import { Eraser, ImagePlus, MousePointer2, Pen, Type, Undo2, type LucideIcon } from 'lucide-react'
+import { Eraser, ImagePlus, MousePointer2, Pen, Type, Undo2, WandSparkles, type LucideIcon } from 'lucide-react'
 import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { InkLine } from '../book/InkLine'
 import { shapePoints, wavy } from '../book/shapes'
@@ -167,6 +167,21 @@ export function Tray({ tool, nib, shape, pen, canUndo, onTool, onNib, onShape, r
             <ShapeIcon shape={s.key} />
           </button>
         ))}
+      </div>
+      <div className="pen-row words" role="group" aria-label="Help with drawing">
+        <button
+          title="Lines, arrows, circles, boxes and triangles drawn by hand turn neat when you lift the pen"
+          aria-label="Neat shapes"
+          aria-pressed={!!nib.tidy}
+          onClick={() => {
+            onNib({ tidy: !nib.tidy })
+            // It works on what is drawn by hand.
+            if (!nib.tidy) onShape('free')
+          }}
+        >
+          <WandSparkles aria-hidden="true" />
+          {nib.tidy ? 'Neat shapes: on' : 'Neat shapes: off'}
+        </button>
       </div>
     </>
     ),
