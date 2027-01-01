@@ -127,12 +127,13 @@ export function Tray({ tool, nib, shape, pen, canUndo, onTool, onNib, onShape, r
     }
   }, [open])
 
-  const pickTool = (key: Tool) => {
-    // Pressing the tool in hand again shows or hides its choices.
-    if (key === tool && choices[key]) return setOpen(open === key ? null : key)
+  /** The second tap of a double tap always shows the choices, whatever the first one did. */
+  const toggle = (key: Tool | 'inks', taps: number) => setOpen(open === key && taps < 2 ? null : key)
+  const pickTool = (key: Tool, taps: number) => {
+    // Changing tools only changes tools. Another tap on the tool in hand shows its choices.
+    if (key === tool && choices[key]) return toggle(key, taps)
     onTool(key)
-    // A tool comes with its choices laid out. Starting to use it puts them away.
-    setOpen(choices[key] ? key : null)
+    setOpen(null)
   }
   /** Everything a tool can be set to lives on that tool. Ink is shared by writing and drawing, so it has its own place. */
   const choices: Partial<Record<Tool, ReactNode>> = {
@@ -222,7 +223,7 @@ export function Tray({ tool, nib, shape, pen, canUndo, onTool, onNib, onShape, r
             title={key === tool && choices[key] ? `${name}: press for choices` : name}
             aria-pressed={tool === key}
             aria-expanded={choices[key] ? open === key : undefined}
-            onClick={() => pickTool(key)}
+            onClick={(e) => pickTool(key, e.detail)}
           >
             {key === 'pen' && tool === 'pen' && shape !== 'free' ? <ShapeIcon shape={shape} /> : <Icon aria-hidden="true" />}
           </button>
@@ -245,7 +246,7 @@ export function Tray({ tool, nib, shape, pen, canUndo, onTool, onNib, onShape, r
         }}
       />
       <div className="well" ref={open === 'inks' ? well : undefined}>
-        <button className="ink-pot" aria-label="Ink colour" title="Ink colour" aria-expanded={open === 'inks'} onClick={() => setOpen(open === 'inks' ? null : 'inks')}>
+        <button className="ink-pot" aria-label="Ink colour" title="Ink colour" aria-expanded={open === 'inks'} onClick={(e) => toggle('inks', e.detail)}>
           <span className={`drop ink-${pen.ink}`} />
         </button>
         {open === 'inks' ? (
