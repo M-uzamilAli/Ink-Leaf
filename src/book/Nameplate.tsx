@@ -10,7 +10,7 @@ export interface Owner {
   years: string
 }
 
-/** The paper label on the cover. Until there is a name, `onName` offers to write one. */
+/** The paper label on the cover. With `onName`, an empty label offers to write one. */
 export function Nameplate({ owner: { name, title, hand, years }, onName }: { owner: Owner; onName?: () => void }) {
   return (
     <div className="nameplate">

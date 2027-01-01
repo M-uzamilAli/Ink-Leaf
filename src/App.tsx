@@ -733,6 +733,7 @@ export function App() {
             onTakeOut: () => setPrefs({ bookmark: null }),
           }}
           problem={failed ? 'The diary could not be opened. Press to try again.' : null}
+          isNew={unnamed}
           onOpenAt={(at) => void openAt({ at, page: 1 })}
           owner={{ name: prefs.name ?? '', title: prefs.title, hand: prefs.hand, years }}
           naming={{ onChange: setPrefs, onDone: () => void closeCover() }}

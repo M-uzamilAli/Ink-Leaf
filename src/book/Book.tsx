@@ -34,11 +34,13 @@ interface Props extends Omit<ComponentProps<typeof Spread>, 'marked'> {
   ribbon: Ribbon
   /** Turns to the front of the book, or back from it. On a closed book, opens it there. */
   onIndex: () => void
+  /** Never opened before, so the cover offers to take a name. After that the name is changed from the settings. */
+  isNew: boolean
   /** Opens the closed book at one of these. */
   onOpenAt: (apart: 'name' | 'end') => void
 }
 
-export function Book({ cover, problem, onOpen, ribbon, onIndex, onOpenAt, ...spread }: Props) {
+export function Book({ cover, problem, onOpen, ribbon, onIndex, isNew, onOpenAt, ...spread }: Props) {
   const { day, page, single, turner, apart, owner } = spread
   const stage = useRef<HTMLDivElement>(null)
   const tip = useRef<HTMLButtonElement>(null)
@@ -162,11 +164,10 @@ export function Book({ cover, problem, onOpen, ribbon, onIndex, onOpenAt, ...spr
                   </p>
                 ) : (
                   <>
-                    <Nameplate owner={owner} onName={cover === 'closed' ? () => onOpenAt('name') : undefined} />
-                    <nav className="cover-links" aria-label="Cover">
-                      {owner.name ? <button onClick={() => onOpenAt('name')}>Change name</button> : null}
-                      <button onClick={() => onOpenAt('end')}>Credits</button>
-                    </nav>
+                    <Nameplate owner={owner} onName={isNew && cover === 'closed' ? () => onOpenAt('name') : undefined} />
+                    <button className="to-credits" onClick={() => onOpenAt('end')}>
+                      Credits
+                    </button>
                   </>
                 )}
               </div>
