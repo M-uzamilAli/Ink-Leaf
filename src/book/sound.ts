@@ -1,6 +1,6 @@
 /**
  * Page picked up, page turned, page put back, cover set down, photo laid on the page, eraser rubbing, something whisked away whole.
- * On the lock: the key sliding in, turning, or not fitting, and the strap snapping shut.
+ * On the lock: the key sliding in, turning, or not fitting, and the lock catching as the cover closes.
  */
 export type Sound = 'lift' | 'turn' | 'drop' | 'close' | 'photo' | 'rub' | 'whisk' | 'key' | 'unlock' | 'stuck' | 'snap'
 
@@ -150,9 +150,8 @@ export function partsOf(sound: Sound, rate: number, seconds: number): Part[] {
     ])
   if (sound === 'snap')
     return [
-      { samples: paper(rate, 0.3, 0.6, 0.4), volume: 0.02, after: 0 },
-      { samples: pat(rate, 0.14, 190), volume: 0.1, after: 0.3 },
-      { samples: brass(rate, 0.11, 1200), volume: 0.026, after: 0.305 },
+      { samples: pat(rate, 0.14, 190), volume: 0.1, after: 0 },
+      { samples: brass(rate, 0.11, 1200), volume: 0.026, after: 0.005 },
     ]
   // The cover slows down before it lands, a little ahead of the very end.
   const land = seconds * 0.84

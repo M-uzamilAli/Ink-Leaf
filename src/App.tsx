@@ -1,7 +1,6 @@
 import { BookX, CalendarDays, Settings2 } from 'lucide-react'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { Book, type CoverState } from './book/Book'
-import type { ClaspHandle } from './book/Clasp'
 import { Credits } from './book/EndPage'
 import { flowAround, gapsOn, sameGaps } from './book/around'
 import { MAP, MAPS, REACH } from './book/curve'
@@ -13,6 +12,7 @@ import type { SpreadTools } from './book/Spread'
 import type { CaretRequest } from './book/Writing'
 import { rubOut } from './book/rub'
 import { playSound, type Sound } from './book/sound'
+import { Unlock, type UnlockHandle } from './book/Unlock'
 import { calm, useTurn, type Direction, type View } from './book/useTurn'
 import { Emphasis } from './controls/Emphasis'
 import { LockSheet, type LockTask } from './controls/LockSheet'
@@ -80,17 +80,17 @@ const shortcut = (e: KeyboardEvent): Mark | undefined =>
 
 /** Holds the diary, and puts a fresh, empty one in its place when it is locked, so nothing that was open stays behind. */
 export function App() {
-  const [{ times, lock }, setTimes] = useState<{ times: number; lock: Lock | null }>({ times: 0, lock: null })
-  const onLocked = useCallback((lock: Lock | null) => {
+  const [times, setTimes] = useState(0)
+  const onLocked = useCallback(() => {
     holdKeys(null)
     forgetPhotos()
     forgetWords()
-    setTimes(({ times }) => ({ times: times + 1, lock }))
+    setTimes((n) => n + 1)
   }, [])
-  return <Diary key={times} justShut={lock} onLocked={onLocked} />
+  return <Diary key={times} onLocked={onLocked} />
 }
 
-function Diary({ justShut, onLocked }: { justShut: Lock | null; onLocked: (lock: Lock | null) => void }) {
+function Diary({ onLocked }: { onLocked: () => void }) {
   const diary = useDiary(settled)
   const { day, current, dates, prefs, setPrefs, show, load, edit, flush, refreshDates } = diary
   const [page, setPage] = useState(0)
@@ -102,8 +102,10 @@ function Diary({ justShut, onLocked }: { justShut: Lock | null; onLocked: (lock:
   const [sheet, setSheet] = useState<'settings' | 'credits' | LockTask | null>(null)
   /** Until it is known whether there is a lock, and while it is shut, nothing of the diary can be opened. */
   const [gate, setGate] = useState<'checking' | 'locked' | 'ready'>('checking')
-  const [lock, setLock] = useState(justShut)
-  const clasp = useRef<ClaspHandle>(null)
+  const [lock, setLock] = useState<Lock | null>(null)
+  /** The cover is seen from close by, with its lock. */
+  const [unlocking, setUnlocking] = useState(false)
+  const key = useRef<UnlockHandle>(null)
   /** Where to open once the lock is off. */
   const aim = useRef<'index' | null>(null)
   const loose = useRef(prefs.bookmark)
@@ -329,7 +331,10 @@ function Diary({ justShut, onLocked }: { justShut: Lock | null; onLocked: (lock:
 
   /** Opens the closed book, at your own page unless told otherwise. */
   const openAt = async (place: typeof apart) => {
-    if (gate !== 'ready') return clasp.current?.focus()
+    if (gate !== 'ready') {
+      aim.current = null
+      return setUnlocking(gate === 'locked')
+    }
     setApart(place)
     await openCover()
   }
@@ -338,7 +343,7 @@ function Diary({ justShut, onLocked }: { justShut: Lock | null; onLocked: (lock:
     if (failed) return void begin()
     if (gate !== 'ready') {
       aim.current = 'index'
-      return clasp.current?.focus()
+      return setUnlocking(gate === 'locked')
     }
     try {
       const to = await frontAt(monthOf(todayKey()))
@@ -361,6 +366,7 @@ function Diary({ justShut, onLocked }: { justShut: Lock | null; onLocked: (lock:
     return true
   }
   const onFree = async () => {
+    setUnlocking(false)
     try {
       await arriving.current
       const to = aim.current && (await frontAt(monthOf(todayKey())))
@@ -692,7 +698,10 @@ function Diary({ justShut, onLocked }: { justShut: Lock | null; onLocked: (lock:
       setCover('closing')
       await wait(CLOSE_MS)
     }
-    if (lock) return onLocked(lock)
+    if (lock) {
+      onSound('snap')
+      return onLocked()
+    }
     setCover('closed')
   }
   useLeftAlone(!!lock && cover === 'open', () => {
@@ -703,10 +712,10 @@ function Diary({ justShut, onLocked }: { justShut: Lock | null; onLocked: (lock:
   const open = cover === 'open'
   useEffect(() => {
     const stops = [
-      onErasedElsewhere(() => onLocked(null)),
+      onErasedElsewhere(onLocked),
       onLockChangedElsewhere(async (keys) => {
         // A closed book starts again, and finds the lock as it is now.
-        if (!open) return onLocked(null)
+        if (!open) return onLocked()
         holdKeys(keys)
         setLock((await readLock()) ?? null)
         setPrefs({ bookmark: prefs.bookmark })
@@ -824,18 +833,6 @@ function Diary({ justShut, onLocked }: { justShut: Lock | null; onLocked: (lock:
           problem={failed ? 'The diary could not be opened. Press to try again.' : null}
           isNew={unnamed}
           onOpenAt={(at) => (gate === 'locked' ? setSheet('credits') : void openAt({ at, page: 1 }))}
-          locked={!!lock || (gate === 'checking' && !!prefs.since)}
-          clasp={
-            lock && {
-              onTry,
-              onFree: () => void onFree(),
-              onForgot: () => setSheet('forgot'),
-              onSound,
-              snaps: !!justShut,
-              hanging: cover === 'closing',
-              handle: clasp,
-            }
-          }
           owner={{ name: prefs.name ?? '', title: prefs.title, hand: prefs.hand, years }}
           naming={{ onChange: setPrefs, onDone: () => void closeCover() }}
         />
@@ -863,6 +860,10 @@ function Diary({ justShut, onLocked }: { justShut: Lock | null; onLocked: (lock:
       <p className="notice" role="status">
         {notice}
       </p>
+
+      {unlocking ? (
+        <Unlock onTry={onTry} onFree={() => void onFree()} onForgot={() => setSheet('forgot')} onBack={() => setUnlocking(false)} onSound={onSound} single={single} handle={key} />
+      ) : null}
 
       {sheet === 'settings' ? (
         <Settings
@@ -913,11 +914,11 @@ function Diary({ justShut, onLocked }: { justShut: Lock | null; onLocked: (lock:
             holdKeys(keys)
             arriving.current = arrive()
             arriving.current.catch(() => undefined)
-            void clasp.current?.open()
+            void key.current?.open()
           }}
           onErased={() => {
             setPrefs({ name: null, title: '', bookmark: null, since: null })
-            onLocked(null)
+            onLocked()
           }}
           onClose={() => setSheet(null)}
         />
