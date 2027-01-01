@@ -19,7 +19,7 @@ interface Props {
   tools?: WritingTools
 }
 
-const Rules = ({ side }: { side: 'left' | 'right' }) => (
+export const Rules = ({ side }: { side: 'left' | 'right' }) => (
   <svg className="rules" viewBox="0 0 540 660" aria-hidden="true">
     <path d={RULES[side]} />
   </svg>

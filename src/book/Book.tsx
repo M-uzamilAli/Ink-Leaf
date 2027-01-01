@@ -1,6 +1,7 @@
 import { useLayoutEffect, useRef, useState, type ComponentProps, type MouseEvent, type ReactNode } from 'react'
 import { BookmarkPlus } from 'lucide-react'
 import { Cloth } from './Cloth'
+import { ContentsPage } from './ContentsPage'
 import { Leaf } from './Leaf'
 import { BlankPage, Page } from './Page'
 import { Spread } from './Spread'
@@ -18,7 +19,8 @@ export interface Ribbon {
   liesAt: (date: string, page: number) => boolean
   /** The page it marks, in words. Null when it marks none. */
   place: string | null
-  onPut: () => void
+  /** Null where there is no page to mark. */
+  onPut: (() => void) | null
   onGo: () => void
   onTakeOut: () => void
 }
@@ -28,23 +30,25 @@ interface Props extends Omit<ComponentProps<typeof Spread>, 'marked'> {
   title: ReactNode
   onOpen: () => void
   ribbon: Ribbon
+  /** Turns to the front of the book, or back from it. */
+  onIndex: () => void
 }
 
-export function Book({ cover, title, onOpen, ribbon, ...spread }: Props) {
-  const { day, page, single, turner } = spread
+export function Book({ cover, title, onOpen, ribbon, onIndex, ...spread }: Props) {
+  const { day, page, single, turner, contents } = spread
   const stage = useRef<HTMLDivElement>(null)
   const tip = useRef<HTMLButtonElement>(null)
   const [scale, setScale] = useState(0.8)
   const width = single ? HALF + 16 : HALF * 2
   const shut = cover !== 'open'
-  const here = ribbon.liesAt(day.date, page)
+  const here = !contents && ribbon.liesAt(day.date, page)
   const first = single ? page : page & ~1
   const keepCursor = (e: MouseEvent) => e.preventDefault()
   const tail = here
     ? { name: 'Take the bookmark out', act: ribbon.onTakeOut }
     : ribbon.place
       ? { name: `Go to your bookmark: ${ribbon.place}`, act: ribbon.onGo }
-      : { name: 'Bookmark this page', act: ribbon.onPut }
+      : { name: 'Bookmark this page', act: ribbon.onPut ?? undefined }
 
   useLayoutEffect(() => {
     const el = stage.current!
@@ -78,7 +82,7 @@ export function Book({ cover, title, onOpen, ribbon, ...spread }: Props) {
 
   const leaf = ({ direction, to }: Job) => {
     const left = to.page & ~1
-    const still = (index: number) => (
+    const still = (index: number) => to.contents ? <ContentsPage contents={to.contents} index={index} /> : (
       <>
         <Page day={to.day} index={index} />
         {/* The ribbon already lies there when the page comes into view. */}
@@ -105,22 +109,26 @@ export function Book({ cover, title, onOpen, ribbon, ...spread }: Props) {
           <div className="book-body" inert={shut}>
             {single ? null : <div className="half left" />}
             <div className="half right" />
+            <button className="index-tab" aria-pressed={!!contents} title={contents ? 'Back to your page' : 'All your days'} onMouseDown={keepCursor} onClick={onIndex}>
+              Index
+            </button>
             <Spread {...spread} marked={here} />
-            <Cloth key={`tail ${day.date} ${first}`} part="tail" lies={here} left={single ? 16 : HALF} />
+            <Cloth key={`tail ${contents ? 'contents' : day.date} ${first}`} part="tail" lies={here} left={single ? 16 : HALF} />
             <button
               ref={tip}
               className={`ribbon${here ? ' is-here' : ribbon.place ? '' : ' is-loose'}`}
               aria-label={tail.name}
               title={tail.name}
+              disabled={!tail.act}
               onMouseDown={keepCursor}
               onClick={tail.act}
             />
-            {here ? null : (
+            {here || !ribbon.onPut ? null : (
               <button
                 className="ribbon-put"
                 onMouseDown={keepCursor}
                 onClick={(e) => {
-                  ribbon.onPut()
+                  ribbon.onPut!()
                   // This button goes away, so the keyboard moves on to the ribbon.
                   if (!e.detail) tip.current?.focus()
                 }}
@@ -141,7 +149,7 @@ export function Book({ cover, title, onOpen, ribbon, ...spread }: Props) {
               <div className="face behind half left" aria-hidden="true">
                 {single ? null : (
                   <div className="inside">
-                    <Page day={day} index={page & ~1} />
+                    {contents ? <ContentsPage contents={contents} index={0} /> : <Page day={day} index={page & ~1} />}
                   </div>
                 )}
               </div>

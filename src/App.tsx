@@ -13,13 +13,13 @@ import { rubOut } from './book/rub'
 import { playSound, type Sound } from './book/sound'
 import { calm, useTurn, type Direction, type View } from './book/useTurn'
 import { Emphasis } from './controls/Emphasis'
-import { FindDay } from './controls/FindDay'
 import { Settings } from './controls/Settings'
 import { Tray } from './controls/Tray'
+import { entryOf, monthAfter, monthName, monthOf, type Contents } from './diary/contents'
 import { blankPage, isBlankDay, isBlankPage, longDate, todayKey } from './diary/day'
 import { placePhoto } from './diary/place'
 import { marksOf, part, rewrite, styledOf, withStyled, type Styled } from './diary/styled'
-import { clearUnusedPhotos } from './diary/store'
+import { clearUnusedPhotos, readAllDays } from './diary/store'
 import { LINE_W, SIZES, type Day, type Glow, type Mark, type Marks, type PageData, type Pen, type Photo, type Shape, type TextSize, type Tool } from './diary/types'
 import { useDiary } from './diary/useDiary'
 
@@ -81,7 +81,9 @@ export function App() {
   const [tool, setTool] = useState<Tool>('write')
   const [shape, setShape] = useState<Shape>('free')
   const [caret, setCaret] = useState<CaretRequest | null>(null)
-  const [sheet, setSheet] = useState<'days' | 'settings' | null>(null)
+  const [sheet, setSheet] = useState<'settings' | null>(null)
+  /** Set while the book lies open at its front. The open day waits behind it. */
+  const [front, setFront] = useState<(Contents & { page: number }) | null>(null)
   const [notice, setNotice] = useState('')
   /** While typing, the tools fade so only the page has your attention. Moving the mouse brings them back. */
   const [writing, setWriting] = useState(false)
@@ -170,15 +172,38 @@ export function App() {
   const canAddSheet = !later && day.pages.slice(first).some((p) => !isBlankPage(p))
   const forward: 'page' | 'day' | 'sheet' | null =
     first + perView < day.pages.length ? 'page' : later ? 'day' : canAddSheet ? 'sheet' : null
-  const back: 'page' | 'day' | null = first > 0 ? 'page' : earlier ? 'day' : null
+  const back: 'page' | 'day' | 'front' = first > 0 ? 'page' : earlier ? 'day' : 'front'
 
   const notSaved = () => setNotice('This page could not be saved, so it stays open. Try again in a moment.')
+
+  /** The front of the book. It is read afresh each time, so it always knows the latest writing. */
+  const frontAt = async (month: string): Promise<View | null> => {
+    if (!(await flush())) {
+      notSaved()
+      return null
+    }
+    const entries = (await readAllDays()).filter((d) => !isBlankDay(d)).map(entryOf)
+    return { day: current.current, page: 0, contents: { month, entries } }
+  }
+  /** A day where its writing ends. The open one may hold words that are not saved yet. */
+  const opened = async (date: string): Promise<View> => {
+    const found = date === current.current.date ? current.current : await load(date)
+    return { day: found, page: lastWritten(found) }
+  }
 
   /** Fetches what lies one turn away, ready to show under the lifting paper. */
   const prepare = async (direction: Direction): Promise<View | null> => {
     const kind = direction === 1 ? forward : back
-    if (!kind) return null
     try {
+      if (front) {
+        const { month, entries, page: at } = front
+        const day = current.current
+        if (single && at === (direction === 1 ? 0 : 1)) return { day, page: 1 - at, contents: front }
+        if (direction === 1 && month >= monthOf(todayKey())) return await opened(todayKey())
+        return { day, page: single && direction === -1 ? 1 : 0, contents: { month: monthAfter(month, direction), entries } }
+      }
+      if (!kind) return null
+      if (kind === 'front') return await frontAt(monthOf(day.date))
       if (kind === 'day') {
         const next = await load(direction === 1 ? later! : earlier!)
         return { day: next, page: direction === 1 ? 0 : lastWritten(next) }
@@ -193,6 +218,11 @@ export function App() {
   }
 
   const commit = async (to: View) => {
+    if (to.contents) {
+      setFront({ ...to.contents, page: to.page })
+      setCaret(null)
+      return true
+    }
     if (to.day.date === current.current.date) {
       // Keeps anything typed while the paper was still moving.
       const now = current.current
@@ -207,6 +237,7 @@ export function App() {
       show(to.day)
     }
     setCaret(null)
+    setFront(null)
     setPage(to.page)
     activePage.current = to.page
     return true
@@ -224,16 +255,28 @@ export function App() {
 
   const goToDay = useCallback(
     async (date: string) => {
-      if (date === current.current.date) return
+      const now = current.current
+      if (date === now.date) return void (front && (await play({ day: now, page }, 1)))
       try {
         if (!(await flush())) return notSaved()
-        await play({ day: await load(date), page: 0 }, date > current.current.date ? 1 : -1)
+        await play({ day: await load(date), page: 0 }, front || date > now.date ? 1 : -1)
       } catch {
         setNotice('That page could not be opened. Try again.')
       }
     },
-    [current, flush, load, play],
+    [current, flush, front, load, page, play],
   )
+
+  /** Turns to the front of the book, and from there back to where you were. */
+  const turnToFront = async () => {
+    if (front) return void play({ day: current.current, page }, 1)
+    try {
+      const to = await frontAt(monthOf(day.date))
+      if (to) await play(to, -1)
+    } catch {
+      setNotice('That page could not be opened. Try again.')
+    }
+  }
 
   // A diary left open overnight should be on the new day by morning.
   useEffect(() => {
@@ -361,7 +404,7 @@ export function App() {
   useEffect(() => {
     const paste = (e: ClipboardEvent) => {
       const files = [...(e.clipboardData?.files ?? [])].filter((f) => f.type.startsWith('image/'))
-      if (!files.length || sheet || cover !== 'open') return
+      if (!files.length || sheet || front || cover !== 'open') return
       e.preventDefault()
       void addPhotos(activePage.current, files)
     }
@@ -370,8 +413,11 @@ export function App() {
       const typing = (e.target as Element).matches?.('input')
       if (e.key === 'PageDown') void go(1)
       else if (e.key === 'PageUp') void go(-1)
-      else if (e.key === 'ArrowRight' && tool === 'read' && !typing) void go(1)
-      else if (e.key === 'ArrowLeft' && tool === 'read' && !typing) void go(-1)
+      else if (e.key === 'ArrowRight' && (front || tool === 'read') && !typing) void go(1)
+      else if (e.key === 'ArrowLeft' && (front || tool === 'read') && !typing) void go(-1)
+      else if (front && e.key === 'Escape') void play({ day: current.current, page }, 1)
+      // The pages behind the front stay as they are.
+      else if (front) return
       // Puts down the pen, then the writing.
       else if (e.key === 'Escape' && !typing && !e.isComposing && tool !== 'read') setTool(tool === 'write' ? 'read' : 'write')
       else if ((e.ctrlKey || e.metaKey) && !typing && e.key.toLowerCase() === 'z') (e.shiftKey ? redo : undo)()
@@ -387,7 +433,7 @@ export function App() {
       removeEventListener('paste', paste)
       removeEventListener('keydown', key)
     }
-  }, [addPhotos, cover, go, redo, sheet, tool, undo])
+  }, [addPhotos, cover, current, front, go, page, play, redo, sheet, tool, undo])
 
   const mark = prefs.bookmark
   const liesAt = (date: string, at: number) => mark?.date === date && (single ? mark.page === at : mark.page >> 1 === at >> 1)
@@ -403,7 +449,7 @@ export function App() {
       const pages = [...found.pages]
       // Empty sheets at the end are not kept, but the ribbon may lie on one.
       while (pages.length <= mark.page) pages.push(blankPage(), blankPage())
-      await play({ day: { ...found, pages }, page: mark.page }, (sameDay ? mark.page > page : mark.date > now.date) ? 1 : -1)
+      await play({ day: { ...found, pages }, page: mark.page }, front || (sameDay ? mark.page > page : mark.date > now.date) ? 1 : -1)
     } catch {
       setNotice('That page could not be opened. Try again.')
     }
@@ -559,12 +605,19 @@ export function App() {
     [day],
   )
 
-  const forwardName = forward && { page: 'Next page', day: 'Next day', sheet: 'Add pages' }[forward]
-  const backName = back && { page: 'Page before', day: 'Day before' }[back]
+  const nameAt = (direction: Direction) => {
+    if (!front) {
+      if (direction === -1) return { page: 'Page before', day: 'Day before', front: 'Index' }[back]
+      return forward && { page: 'Next page', day: 'Next day', sheet: 'Add pages' }[forward]
+    }
+    if (single && front.page === 0 && direction === 1) return 'Index'
+    if (single && front.page === 1 && direction === -1) return monthName(front.month)
+    return direction === 1 && front.month >= monthOf(todayKey()) ? 'Today' : monthName(monthAfter(front.month, direction))
+  }
   const open = cover === 'open'
 
   return (
-    <div className={`desk is-${cover}${writing ? ' is-writing' : ''}`} onPointerMove={() => setWriting(false)} onPointerDown={() => setWriting(false)}>
+    <div className={`desk is-${cover}${writing ? ' is-writing' : ''}${front ? ' is-front' : ''}`} onPointerMove={() => setWriting(false)} onPointerDown={() => setWriting(false)}>
       <svg className="defs" aria-hidden="true">
         {/* Bends each letter by where it sits on the page, so no two are quite the same, and varies how dark the ink is. */}
         <filter id="by-hand" x="-3%" y="-3%" width="106%" height="106%" colorInterpolationFilters="sRGB">
@@ -601,7 +654,7 @@ export function App() {
         ))}
       </svg>
 
-      <footer inert={!open}>
+      <footer inert={!open || !!front}>
         <Tray
           tool={tool}
           nib={prefs.nib}
@@ -626,20 +679,24 @@ export function App() {
       <main>
         <Book
           day={day}
-          page={page}
+          page={front ? front.page : page}
+          contents={front}
+          onPick={(date) => void goToDay(date)}
+          onMonth={(month) => front && void play({ day, page: 0, contents: { month, entries: front.entries } }, month > front.month ? 1 : -1)}
+          onIndex={() => void turnToFront()}
           turner={turner}
           cover={cover}
           single={single}
           tools={tools}
-          hints={hints}
+          hints={front ? null : hints}
           onOpen={() => void (failed ? begin() : openCover())}
-          back={backName}
-          forward={forwardName}
-          addsPages={forward === 'sheet'}
+          back={nameAt(-1)}
+          forward={nameAt(1)}
+          addsPages={!front && forward === 'sheet'}
           ribbon={{
             liesAt,
             place: mark && `${longDate(mark.date)}, page ${mark.page + 1}`,
-            onPut: placeRibbon,
+            onPut: front ? null : placeRibbon,
             onGo: () => void goToRibbon(),
             onTakeOut: () => setPrefs({ bookmark: null }),
           }}
@@ -655,10 +712,10 @@ export function App() {
         />
       </main>
 
-      {open && !sheet && tool === 'write' ? <Emphasis {...marking} /> : null}
+      {open && !sheet && !front && tool === 'write' ? <Emphasis {...marking} /> : null}
 
       <nav className="rail places" aria-label="Diary" inert={!open}>
-        <button aria-label="Find a day" title="Find a day" onClick={() => setSheet('days')}>
+        <button aria-label="Index" title={front ? 'Back to your page' : 'Index'} aria-pressed={!!front} onClick={() => void turnToFront()}>
           <CalendarDays aria-hidden="true" />
         </button>
         <button aria-label="Settings" title="Settings" onClick={() => setSheet('settings')}>
@@ -678,17 +735,6 @@ export function App() {
         {notice}
       </p>
 
-      {sheet === 'days' ? (
-        <FindDay
-          open={day.date}
-          dates={dates}
-          onPick={(date) => {
-            setSheet(null)
-            void goToDay(date)
-          }}
-          onClose={() => setSheet(null)}
-        />
-      ) : null}
       {sheet === 'settings' ? (
         <Settings
           cover={prefs.cover}
@@ -702,7 +748,10 @@ export function App() {
             if (on) playSound('turn', 0.6)
           }}
           beforeBackup={flush}
-          onRestored={() => void Promise.all([refreshDates(), load(day.date).then(show)])}
+          onRestored={() => {
+            setFront(null)
+            void Promise.all([refreshDates(), load(day.date).then(show)])
+          }}
           onClose={() => setSheet(null)}
         />
       ) : null}

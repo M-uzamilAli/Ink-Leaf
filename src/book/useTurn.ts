@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { flushSync } from 'react-dom'
+import type { Contents } from '../diary/contents'
 import { PAGE_H, PAGE_W, type Day } from '../diary/types'
 import { keepOnSpine, type Vec } from './fold'
 import type { LeafHandle } from './Leaf'
@@ -8,6 +9,8 @@ import type { Sound } from './sound'
 export interface View {
   day: Day
   page: number
+  /** Set when this is the front of the book, where `page` 0 is the month and 1 the index. */
+  contents?: Contents
 }
 export type Direction = 1 | -1
 export interface Job {
@@ -144,7 +147,7 @@ export function useTurn({ single, prepare, commit, onSound }: Options) {
     if (await glide(s.start, ms)) clear()
   }
 
-  /** Turns to a page that is already loaded, such as one picked in the calendar. */
+  /** Turns to a page that is already loaded, such as one picked in the index. */
   const play = useCallback(async (to: View, direction: Direction) => {
     const s = m.current
     if (s.phase === 'held' || s.phase === 'moving') return
