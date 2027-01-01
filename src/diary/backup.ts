@@ -46,7 +46,7 @@ export function parseBackup(text: string): Backup {
         typeof d.updatedAt === 'number' &&
         isList(d.pages) &&
         d.pages.length >= 2 &&
-        d.pages.every((p) => typeof p.text === 'string' && isList(p.strokes) && isList(p.photos)),
+        d.pages.every((p) => typeof p.text === 'string' && (!p.runs || isList(p.runs)) && isList(p.strokes) && isList(p.photos)),
     )
   if (!ok) throw new Error('Not an Ink-Leaf backup')
   return data

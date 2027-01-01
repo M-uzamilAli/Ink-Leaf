@@ -1,6 +1,15 @@
 // Writing, drawing and photos are stored apart, so later versions can let drawings follow edited text.
-export type InkKey = 'ink' | 'ribbon' | 'leaf' | 'umber'
+export type InkKey = 'ink' | 'blue' | 'ribbon' | 'leaf' | 'plum' | 'umber'
 export type HandKey = 'flowing' | 'quick' | 'neat' | 'looped'
+/** What a word is written with. */
+export interface Pen {
+  ink: InkKey
+  hand: HandKey
+}
+/** The next `n` characters, and the pen that wrote them. */
+export interface Run extends Pen {
+  n: number
+}
 export type CoverKey = 'rose' | 'persimmon'
 export type Tool = 'write' | 'pen' | 'eraser'
 export type Nib = 'fine' | 'broad'
@@ -33,6 +42,8 @@ export interface Photo {
 export interface PageData {
   id: string
   text: string
+  /** Which pen wrote which part of the text. Missing on pages from before words kept their own pen. */
+  runs?: Run[]
   strokes: Stroke[]
   photos: Photo[]
 }
@@ -40,6 +51,7 @@ export interface PageData {
 export interface Day {
   /** Local calendar date, YYYY-MM-DD. */
   date: string
+  /** Handwriting of the date, and of text that has no pen of its own. */
   hand: HandKey
   ink: InkKey
   pages: PageData[]

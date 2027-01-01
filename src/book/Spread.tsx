@@ -5,15 +5,17 @@ import { acrossX } from '../diary/place'
 import { PAGE_W, type Day, type InkKey, type Nib, type PageData, type Point, type Stroke, type Tool } from '../diary/types'
 import type { Vec } from './fold'
 import { inkPath, touchesStroke } from './ink'
-import { Page, type PageTools } from './Page'
+import { Page } from './Page'
 import { Things, type ThingActions } from './Things'
 import type { Direction, Turner } from './useTurn'
+import type { CaretRequest, WritingTools } from './Writing'
 
 export interface SpreadTools {
   tool: Tool
   nib: Nib
   ink: InkKey
-  page: PageTools
+  page: WritingTools
+  caret: CaretRequest | null
   things: ThingActions
   onPages: (change: (pages: PageData[]) => PageData[], undoable: boolean) => void
   onDropFiles: (page: number, files: File[], x: number, y: number) => void
@@ -205,8 +207,8 @@ export function Spread({ day, page, single, tools, turner, hints, back, forward,
         tools.onDropFiles(index, files, x - acrossX(index, 0), y)
       }}
     >
-      <Page key={day.date + first} day={day} index={first} hint={hints?.[first % 2]} tools={tools.page} />
-      {single ? null : <Page key={day.date + (first + 1)} day={day} index={first + 1} left={PAGE_W} hint={hints?.[1]} tools={tools.page} />}
+      <Page key={day.date + first} day={day} index={first} hint={hints?.[first % 2]} caret={tools.caret} tools={tools.page} />
+      {single ? null : <Page key={day.date + (first + 1)} day={day} index={first + 1} left={PAGE_W} hint={hints?.[1]} caret={tools.caret} tools={tools.page} />}
       {back ? <div className="edge back" {...edge(-1)} /> : null}
       {forward ? <div className="edge forward" {...edge(1)} /> : null}
       <Things key={`things ${day.date} ${first >> 1}`} day={day} page={first} actions={tools.things} />

@@ -10,7 +10,7 @@ export interface Prefs {
 }
 
 const PREFS = 'ink-leaf-prefs'
-const DEFAULTS: Prefs = { cover: 'rose', hand: 'flowing', ink: 'ink' }
+const DEFAULTS: Prefs = { cover: 'rose', hand: 'neat', ink: 'ink' }
 
 function readPrefs(): Prefs {
   try {

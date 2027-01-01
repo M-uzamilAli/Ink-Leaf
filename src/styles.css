@@ -8,6 +8,8 @@
   --rule: #e6cfc0;
   --ink: #34371a;
   --ribbon: #a3213a;
+  --blue: #2a4b8d;
+  --plum: #6d2f63;
   --umber: #8a4f1d;
 }
 [data-cover='persimmon'] {
@@ -128,7 +130,7 @@ footer {
   margin-top: auto;
 }
 .rail button,
-.inks button {
+.pens button {
   width: 44px;
   height: 44px;
   display: grid;
@@ -167,22 +169,41 @@ footer {
 .well {
   position: relative;
 }
-.inks {
+.pens {
   position: absolute;
   z-index: 5;
   left: 48px;
-  top: 0;
-  display: flex;
+  top: 50%;
+  translate: 0 -50%;
+  padding: 4px;
   background: var(--paper);
   color: var(--ink);
-  border-radius: 22px;
+  border-radius: 26px;
   box-shadow: 0 4px 14px rgb(60 20 10 / 0.3);
 }
-.inks button[aria-pressed='true']::before {
+.pen-row {
+  display: flex;
+}
+.pen-row.hands {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+}
+.rail .pens button[aria-pressed='true']::before {
   display: none;
 }
-.inks button[aria-pressed='true'] {
+.pen-row button[aria-pressed='true'] {
   box-shadow: inset 0 0 0 2px var(--ink);
+}
+.rail .hands button {
+  width: auto;
+  padding: 0 12px;
+  border-radius: 22px;
+  white-space: nowrap;
+  overflow: hidden;
+}
+.hands span {
+  line-height: 40px;
+  zoom: 0.85;
 }
 .drop {
   width: 16px;
@@ -213,6 +234,14 @@ footer {
 .ink-leaf {
   color: var(--cover);
   fill: var(--cover);
+}
+.ink-blue {
+  color: var(--blue);
+  fill: var(--blue);
+}
+.ink-plum {
+  color: var(--plum);
+  fill: var(--plum);
 }
 .ink-umber {
   color: var(--umber);
@@ -368,49 +397,62 @@ footer {
 .hand-flowing {
   font-family: 'La Belle Aurore', cursive;
   font-size: 29px;
-  --sit: 7px;
 }
 .hand-quick {
   font-family: 'Reenie Beanie', cursive;
   font-size: 33px;
-  --sit: 7px;
 }
 .hand-neat {
   font-family: 'Shadows Into Light', cursive;
   font-size: 25px;
-  --sit: 5px;
 }
 .hand-looped {
   font-family: 'Homemade Apple', cursive;
   font-size: 19px;
-  --sit: 5px;
 }
-.writing {
+.writing,
+.hint {
   position: absolute;
   left: 44px;
   top: 66px;
   width: 452px;
   height: 528px;
-  padding: 0;
   margin: 0;
-  border: 0;
-  outline: 0;
-  resize: none;
-  overflow: hidden;
-  background: none;
-  line-height: 33px;
-  caret-color: var(--ribbon);
-  translate: 0 var(--sit);
+  translate: 0 4px;
   filter: url(#by-hand);
+  /* Every handwriting sits on this one baseline, so mixed lines stay on the ruled lines. */
+  font: 25px/33px 'Shadows Into Light', cursive;
+}
+.writing {
+  overflow: hidden;
+  outline: 0;
+  white-space: pre-wrap;
+  overflow-wrap: break-word;
+  color: var(--ink);
+  caret-color: var(--ribbon);
+  cursor: text;
+}
+.page-head,
+.page-number {
+  user-select: none;
+}
+.writing span {
+  line-height: 0;
+}
+.writing[contenteditable='false'] {
+  user-select: none;
 }
 .page .writing:focus-visible {
   outline: 0;
 }
-.writing::placeholder {
+.hint {
+  pointer-events: none;
   color: color-mix(in srgb, var(--ink) 78%, var(--paper));
-  opacity: 1;
 }
-.writing::selection {
+.hint[class*='hand-'] {
+  line-height: 33px;
+}
+.writing ::selection {
   background: color-mix(in srgb, var(--ribbon) 25%, transparent);
 }
 .writing-probe {
@@ -824,12 +866,6 @@ footer {
     linear-gradient(var(--cover), var(--cover)) 50% 45% / 62px 42px no-repeat,
     var(--desk);
 }
-.hand-sample {
-  height: 40px;
-  line-height: 40px;
-  white-space: nowrap;
-  font-weight: 400;
-}
 .month {
   display: grid;
   grid-template-columns: repeat(7, 1fr);
@@ -916,10 +952,14 @@ footer {
   .close-diary {
     display: none !important;
   }
-  .inks {
-    left: auto;
-    right: -88px;
-    top: -52px;
+  .well {
+    position: static;
+  }
+  .pens {
+    left: 8px;
+    top: auto;
+    bottom: 52px;
+    translate: none;
   }
 }
 @media (prefers-reduced-motion: reduce) {

@@ -3,17 +3,18 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { Book, type CoverState } from './book/Book'
 import { flowText } from './book/flow'
 import { loadHands, pageFits } from './book/measure'
-import type { CaretRequest } from './book/Page'
 import { importPhoto } from './book/photos'
 import type { SpreadTools } from './book/Spread'
+import type { CaretRequest } from './book/Writing'
 import { calm, useTurn, type Direction, type View } from './book/useTurn'
 import { FindDay } from './controls/FindDay'
 import { Settings } from './controls/Settings'
 import { Tray } from './controls/Tray'
 import { blankPage, isBlankDay, isBlankPage, todayKey } from './diary/day'
 import { placePhoto } from './diary/place'
+import { rewrite, styledOf, withStyled, type Styled } from './diary/styled'
 import { clearUnusedPhotos } from './diary/store'
-import type { Day, HandKey, InkKey, Nib, PageData, Photo, Tool } from './diary/types'
+import type { Day, Nib, PageData, Pen, Photo, Tool } from './diary/types'
 import { useDiary } from './diary/useDiary'
 
 const OPEN_MS = 1100
@@ -23,11 +24,10 @@ const wait = (ms: number) => new Promise((done) => setTimeout(done, ms))
 
 const lastWritten = (day: Day) => Math.max(0, day.pages.findLastIndex((p) => !isBlankPage(p)))
 
-const withTexts = (day: Day, texts: string[]): Day => {
-  const pages = texts.map((text, i) => ({ ...(day.pages[i] ?? blankPage()), text }))
-  if (pages.length % 2) pages.push(blankPage())
-  return { ...day, pages }
-}
+/** Typing without a pause this long is undone as one step. */
+const BURST_MS = 900
+
+const sameText = (a: PageData, b?: PageData) => a.text === b?.text
 
 export function App() {
   const diary = useDiary()
@@ -37,7 +37,6 @@ export function App() {
   const [failed, setFailed] = useState(false)
   const [tool, setTool] = useState<Tool>('write')
   const [nib, setNib] = useState<Nib>('fine')
-  const [penInk, setPenInk] = useState<InkKey>('ink')
   const [caret, setCaret] = useState<CaretRequest | null>(null)
   const [sheet, setSheet] = useState<'days' | 'settings' | null>(null)
   const [notice, setNotice] = useState('')
@@ -45,6 +44,10 @@ export function App() {
   const [writing, setWriting] = useState(false)
   const [single, setSingle] = useState(() => matchMedia(NARROW).matches)
   const [history, setHistory] = useState<PageData[][]>([])
+  const [undone, setUndone] = useState<PageData[][]>([])
+  const lastTyped = useRef(0)
+  /** The words last chosen on a page, which a newly picked pen goes over. */
+  const chosen = useRef({ page: 0, from: 0, to: 0 })
   const activePage = useRef(0)
   const today = useRef(todayKey())
 
@@ -149,6 +152,7 @@ export function App() {
         return false
       }
       setHistory([])
+      setUndone([])
       show(to.day)
     }
     setCaret(null)
@@ -193,49 +197,74 @@ export function App() {
     }
   }, [current, goToDay])
 
-  const reflow = useCallback(
-    (from: number, texts: string[], at: number, hand: HandKey) => flowText(texts, from, at, pageFits(hand)),
-    [],
+  /** Undo remembers every page, since one action can touch several. */
+  const remember = useCallback(() => {
+    const before = current.current.pages
+    setHistory((h) => [...h.slice(-99), before])
+    setUndone([])
+  }, [current])
+
+  /** Puts changed text on the page and lets what no longer fits run on to the next. */
+  const putText = useCallback(
+    (index: number, text: Styled, from: number, to = from) => {
+      const now = current.current
+      const pages = now.pages.map((p, i) => (i === index ? text : styledOf(p, now)))
+      const result = flowText(pages, index, to, pageFits)
+      edit((d) => withStyled(d, blankPage, result.pages))
+      const stayed = result.page === index
+      setCaret({ page: result.page, caret: stayed ? from : result.caret, to: result.caret })
+      if (result.changed) setPage((p) => (single ? result.page : result.page >> 1 === p >> 1 ? p : result.page))
+    },
+    [current, edit, single],
   )
 
   const onText = useCallback(
-    (index: number, text: string, at: number) => {
-      const now = current.current
+    (index: number, text: Styled, at: number) => {
+      const time = Date.now()
+      if (time - lastTyped.current > BURST_MS) remember()
+      lastTyped.current = time
       setWriting(true)
-      const texts = now.pages.map((p, i) => (i === index ? text : p.text))
-      const result = reflow(index, texts, at, now.hand)
-      edit((d) => withTexts(d, result.texts))
-      if (!result.changed) return
-      setCaret({ page: result.page, caret: result.caret })
-      setPage((p) => (single ? result.page : result.page >> 1 === p >> 1 ? p : result.page))
+      putText(index, text, at)
     },
-    [current, edit, reflow, single],
+    [putText, remember],
   )
 
-  /** Undo remembers the drawings and photos of every page, since one action can touch two. */
   const onPages = useCallback(
     (change: (pages: PageData[]) => PageData[], undoable: boolean) => {
       const before = current.current.pages
       const after = change(before)
       if (after === before) return
-      if (undoable) setHistory((h) => [...h.slice(-49), before])
+      if (undoable) remember()
+      lastTyped.current = 0
       edit((d) => ({ ...d, pages: after }))
     },
-    [current, edit],
+    [current, edit, remember],
   )
 
-  const undo = useCallback(() => {
-    const last = history.at(-1)
-    if (!last) return
-    setHistory((h) => h.slice(0, -1))
-    edit((d) => ({
-      ...d,
-      pages: d.pages.map((p) => {
-        const old = last.find((o) => o.id === p.id)
-        return old ? { ...p, strokes: old.strokes, photos: old.photos } : p
-      }),
-    }))
-  }, [edit, history])
+  const travel = useCallback(
+    (from: PageData[][], setFrom: typeof setHistory, setTo: typeof setHistory) => {
+      const pages = from.at(-1)
+      if (!pages) return
+      const before = current.current.pages
+      setFrom((h) => h.slice(0, -1))
+      setTo((h) => [...h, before])
+      lastTyped.current = 0
+      edit((d) => ({ ...d, pages }))
+      // Goes to where the text changed, so you can see what was undone.
+      const index = pages.findIndex((p, i) => !sameText(p, before[i]))
+      if (index >= 0 && tool === 'write') {
+        const a = pages[index].text
+        const b = before[index]?.text ?? ''
+        let same = 0
+        while (same < a.length && same < b.length && a.at(-1 - same) === b.at(-1 - same)) same++
+        setCaret({ page: index, caret: a.length - same })
+        setPage((p) => (single ? index : index >> 1 === p >> 1 ? p : index))
+      } else setPage((p) => Math.min(p, pages.length - 1))
+    },
+    [current, edit, single, tool],
+  )
+  const undo = useCallback(() => travel(history, setHistory, setUndone), [history, travel])
+  const redo = useCallback(() => travel(undone, setUndone, setHistory), [travel, undone])
 
   const addPhotos = useCallback(
     async (index: number, files: File[], x?: number, y?: number) => {
@@ -265,11 +294,12 @@ export function App() {
     }
     const key = (e: KeyboardEvent) => {
       if (sheet || cover !== 'open') return
-      const typing = (e.target as Element).matches?.('textarea:not([readonly]), input')
+      const typing = (e.target as Element).matches?.('input')
       if (e.key === 'PageDown') void go(1)
       else if (e.key === 'PageUp') void go(-1)
       else if (e.key === 'Escape' && tool !== 'write') setTool('write')
-      else if ((e.ctrlKey || e.metaKey) && !e.shiftKey && e.key.toLowerCase() === 'z' && !typing) undo()
+      else if ((e.ctrlKey || e.metaKey) && !typing && e.key.toLowerCase() === 'z') (e.shiftKey ? redo : undo)()
+      else if (e.ctrlKey && !typing && e.key.toLowerCase() === 'y') redo()
       else return
       e.preventDefault()
     }
@@ -279,22 +309,23 @@ export function App() {
       removeEventListener('paste', paste)
       removeEventListener('keydown', key)
     }
-  }, [addPhotos, cover, go, sheet, tool, undo])
+  }, [addPhotos, cover, go, redo, sheet, tool, undo])
 
+  const { ink, hand } = prefs
   const pageTools = useMemo(
     () => ({
       typing: tool === 'write',
-      caret,
+      pen: { ink, hand },
       onText,
-      onDraft: (index: number, text: string) =>
-        edit((d) => ({ ...d, pages: d.pages.map((p, i) => (i === index ? { ...p, text } : p)) })),
+      onSelect: (index: number, from: number, to: number) => void (chosen.current = { page: index, from, to }),
       onBackToPrevious: (index: number) => {
+        if (!index) return
         setCaret({ page: index - 1, caret: current.current.pages[index - 1].text.length })
         setPage((p) => (single || index - 1 < (p & ~1) ? index - 1 : p))
       },
       onFocusPage: (index: number) => void (activePage.current = index),
     }),
-    [caret, current, edit, onText, single, tool],
+    [current, hand, ink, onText, single, tool],
   )
   const thingActions = useMemo(
     () => ({
@@ -308,27 +339,25 @@ export function App() {
   const tools: SpreadTools = {
     tool,
     nib,
-    ink: penInk,
+    ink,
     page: pageTools,
+    caret,
     things: thingActions,
     onPages,
     onDropFiles: (index, files, x, y) => void addPhotos(index, files, x, y),
   }
 
-  const changeHand = (hand: HandKey) => {
-    setPrefs({ hand })
-    // A wider hand may no longer fit, so let the text run on to the next page.
-    edit((d) => {
-      let texts = d.pages.map((p) => p.text)
-      for (let i = 0; i < texts.length; i++) texts = reflow(i, texts, 0, hand).texts
-      return { ...withTexts(d, texts), hand }
-    })
-  }
-
-  const changeInk = (ink: InkKey) => {
-    if (tool === 'pen') return setPenInk(ink)
-    setPrefs({ ink })
-    edit((d) => ({ ...d, ink }))
+  /** Like picking up another pen: what is written stays, unless words are selected to go over. */
+  const pickPen = (change: Partial<Pen>) => {
+    setPrefs(change)
+    if (tool !== 'write') return
+    const { page: index, from, to } = chosen.current
+    const target = current.current.pages[index]
+    const visible = index >= first && index < first + perView
+    if (!target || !visible || from === to || to > target.text.length) return
+    remember()
+    lastTyped.current = 0
+    putText(index, rewrite(styledOf(target, current.current), from, to, change), from, to)
   }
 
   const closeCover = async () => {
@@ -346,7 +375,7 @@ export function App() {
   const open = cover === 'open'
 
   return (
-    <div className={`desk is-${cover}${writing ? ' is-writing' : ''}`} onPointerMove={() => setWriting(false)}>
+    <div className={`desk is-${cover}${writing ? ' is-writing' : ''}`} onPointerMove={() => setWriting(false)} onPointerDown={() => setWriting(false)}>
       <svg className="defs" aria-hidden="true">
         {/* Bends each letter by where it sits on the page, so no two are quite the same, and varies how dark the ink is. */}
         <filter id="by-hand" x="-3%" y="-3%" width="106%" height="106%" colorInterpolationFilters="sRGB">
@@ -362,14 +391,14 @@ export function App() {
         <Tray
           tool={tool}
           nib={nib}
-          ink={tool === 'pen' ? penInk : day.ink}
+          pen={prefs}
           canUndo={history.length > 0}
           onTool={(t) => {
             setTool(t)
             if (t === 'write') startWriting()
           }}
           onNib={setNib}
-          onInk={changeInk}
+          onPen={pickPen}
           onPhotos={(files) => void addPhotos(Math.min(Math.max(activePage.current, first), first + perView - 1), files)}
           onUndo={undo}
         />
@@ -436,9 +465,7 @@ export function App() {
       {sheet === 'settings' ? (
         <Settings
           cover={prefs.cover}
-          hand={day.hand}
           onCover={(c) => setPrefs({ cover: c })}
-          onHand={changeHand}
           beforeBackup={flush}
           onRestored={() => void Promise.all([refreshDates(), load(day.date).then(show)])}
           onClose={() => setSheet(null)}

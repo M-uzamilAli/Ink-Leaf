@@ -1,6 +1,6 @@
 import { Eraser, ImagePlus, Pen, Type, Undo2, type LucideIcon } from 'lucide-react'
 import { useEffect, useRef, useState } from 'react'
-import type { InkKey, Nib, Tool } from '../diary/types'
+import type { HandKey, InkKey, Nib, Pen as PenChoice, Tool } from '../diary/types'
 
 const TOOLS: { key: Tool; name: string; Icon: LucideIcon }[] = [
   { key: 'write', name: 'Write', Icon: Type },
@@ -9,9 +9,17 @@ const TOOLS: { key: Tool; name: string; Icon: LucideIcon }[] = [
 ]
 const INKS: { key: InkKey; name: string }[] = [
   { key: 'ink', name: 'Dark ink' },
-  { key: 'ribbon', name: 'Ribbon red' },
-  { key: 'leaf', name: 'Cover colour' },
-  { key: 'umber', name: 'Umber' },
+  { key: 'blue', name: 'Blue ink' },
+  { key: 'ribbon', name: 'Red ink' },
+  { key: 'leaf', name: 'Green ink' },
+  { key: 'plum', name: 'Plum ink' },
+  { key: 'umber', name: 'Brown ink' },
+]
+const HANDS: { key: HandKey; name: string }[] = [
+  { key: 'neat', name: 'Neat print' },
+  { key: 'quick', name: 'Quick pen' },
+  { key: 'flowing', name: 'Flowing cursive' },
+  { key: 'looped', name: 'Looped' },
 ]
 const NIBS: { key: Nib; name: string }[] = [
   { key: 'fine', name: 'Fine nib' },
@@ -21,16 +29,16 @@ const NIBS: { key: Nib; name: string }[] = [
 interface Props {
   tool: Tool
   nib: Nib
-  ink: InkKey
+  pen: PenChoice
   canUndo: boolean
   onTool: (t: Tool) => void
   onNib: (n: Nib) => void
-  onInk: (i: InkKey) => void
+  onPen: (change: Partial<PenChoice>) => void
   onPhotos: (files: File[]) => void
   onUndo: () => void
 }
 
-export function Tray({ tool, nib, ink, canUndo, onTool, onNib, onInk, onPhotos, onUndo }: Props) {
+export function Tray({ tool, nib, pen, canUndo, onTool, onNib, onPen, onPhotos, onUndo }: Props) {
   const file = useRef<HTMLInputElement>(null)
   const well = useRef<HTMLDivElement>(null)
   const [inksOpen, setInksOpen] = useState(false)
@@ -42,18 +50,28 @@ export function Tray({ tool, nib, ink, canUndo, onTool, onNib, onInk, onPhotos, 
       if (e.key !== 'Escape') return
       e.stopPropagation()
       setInksOpen(false)
-      well.current?.querySelector('button')?.focus()
+      if (well.current?.contains(document.activeElement)) well.current.querySelector('button')?.focus()
     }
+    // Starting to write puts the menu away.
+    const write = () => setInksOpen(false)
     addEventListener('pointerdown', away)
     addEventListener('keydown', escape, true)
+    addEventListener('beforeinput', write)
     return () => {
       removeEventListener('pointerdown', away)
       removeEventListener('keydown', escape, true)
+      removeEventListener('beforeinput', write)
     }
   }, [inksOpen])
 
   return (
-    <div className="rail tools" role="group" aria-label="Writing tools">
+    <div
+      className="rail tools"
+      role="group"
+      aria-label="Writing tools"
+      // Pressing a tool must not drop the words selected on the page.
+      onMouseDown={(e) => e.preventDefault()}
+    >
       {TOOLS.map(({ key, name, Icon }) => (
         <button key={key} aria-label={name} title={name} aria-pressed={tool === key} onClick={() => onTool(key)}>
           <Icon aria-hidden="true" />
@@ -75,30 +93,42 @@ export function Tray({ tool, nib, ink, canUndo, onTool, onNib, onInk, onPhotos, 
         }}
       />
       <div className="well" ref={well}>
-        <button aria-label="Ink" title="Ink" aria-expanded={inksOpen} onClick={() => setInksOpen((o) => !o)}>
-          <span className={`drop ink-${ink}`} />
+        <button aria-label="Ink and handwriting" title="Ink and handwriting" aria-expanded={inksOpen} onClick={() => setInksOpen((o) => !o)}>
+          <span className={`drop ink-${pen.ink}`} />
         </button>
         {inksOpen ? (
-          <div className="inks" role="group" aria-label={tool === 'pen' ? 'Pen ink' : 'Writing ink for this day'}>
-            {INKS.map((i) => (
-              <button key={i.key} aria-label={i.name} title={i.name} aria-pressed={ink === i.key} onClick={() => onInk(i.key)}>
-                <span className={`drop ink-${i.key}`} />
-              </button>
-            ))}
-            {tool === 'pen'
-              ? NIBS.map((n) => (
+          <div className="pens">
+            <div className="pen-row" role="group" aria-label="Ink">
+              {INKS.map((i) => (
+                <button key={i.key} aria-label={i.name} title={i.name} aria-pressed={pen.ink === i.key} onClick={() => onPen({ ink: i.key })}>
+                  <span className={`drop ink-${i.key}`} />
+                </button>
+              ))}
+            </div>
+            {tool === 'pen' ? (
+              <div className="pen-row" role="group" aria-label="Nib">
+                {NIBS.map((n) => (
                   <button key={n.key} aria-label={n.name} title={n.name} aria-pressed={nib === n.key} onClick={() => onNib(n.key)}>
                     <span className={`nib nib-${n.key}`} />
                   </button>
-                ))
-              : null}
+                ))}
+              </div>
+            ) : (
+              <div className="pen-row hands" role="group" aria-label="Handwriting">
+                {HANDS.map((h) => (
+                  <button key={h.key} aria-label={h.name} title={h.name} aria-pressed={pen.hand === h.key} onClick={() => onPen({ hand: h.key })}>
+                    <span className={`hand-${h.key} ink-${pen.ink}`}>Dear diary</span>
+                  </button>
+                ))}
+              </div>
+            )}
           </div>
         ) : null}
       </div>
       {/* Keeps its place when empty so the other tools never shift. */}
       <button
-        aria-label="Undo the last drawing or photo change"
-        title="Undo drawing or photo"
+        aria-label="Undo"
+        title="Undo"
         style={{ visibility: canUndo ? 'visible' : 'hidden' }}
         onClick={onUndo}
       >

@@ -1,25 +1,16 @@
 import { Download, Upload } from 'lucide-react'
 import { useRef, useState } from 'react'
 import { restoreBackup, saveBackup } from '../diary/backup'
-import type { CoverKey, HandKey } from '../diary/types'
+import type { CoverKey } from '../diary/types'
 import { Sheet } from './Sheet'
 
 const COVERS: { key: CoverKey; name: string }[] = [
   { key: 'rose', name: 'Rose and olive' },
   { key: 'persimmon', name: 'Persimmon and teal' },
 ]
-const HANDS: { key: HandKey; name: string }[] = [
-  { key: 'flowing', name: 'Flowing cursive' },
-  { key: 'quick', name: 'Quick pen' },
-  { key: 'neat', name: 'Neat print' },
-  { key: 'looped', name: 'Looped' },
-]
-
 interface Props {
   cover: CoverKey
-  hand: HandKey
   onCover: (c: CoverKey) => void
-  onHand: (h: HandKey) => void
   beforeBackup: () => Promise<boolean>
   onRestored: () => void
   onClose: () => void
@@ -27,7 +18,7 @@ interface Props {
 
 const days = (n: number) => `${n} ${n === 1 ? 'day' : 'days'}`
 
-export function Settings({ cover, hand, onCover, onHand, beforeBackup, onRestored, onClose }: Props) {
+export function Settings({ cover, onCover, beforeBackup, onRestored, onClose }: Props) {
   const file = useRef<HTMLInputElement>(null)
   const [message, setMessage] = useState('')
   const [busy, setBusy] = useState(false)
@@ -52,20 +43,6 @@ export function Settings({ cover, hand, onCover, onHand, beforeBackup, onRestore
               <input type="radio" name="cover" checked={cover === c.key} onChange={() => onCover(c.key)} />
               <span className="mini-book" data-cover={c.key} aria-hidden="true" />
               {c.name}
-            </label>
-          ))}
-        </div>
-      </fieldset>
-      <fieldset>
-        <legend>Handwriting for this day and new days</legend>
-        <div className="choices two">
-          {HANDS.map((h) => (
-            <label key={h.key} className="choice">
-              <input type="radio" name="hand" checked={hand === h.key} onChange={() => onHand(h.key)} />
-              <span className={`hand-sample hand-${h.key}`} aria-hidden="true">
-                Dear diary
-              </span>
-              {h.name}
             </label>
           ))}
         </div>

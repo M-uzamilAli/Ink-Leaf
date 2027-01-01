@@ -1,22 +1,9 @@
-import { memo, useLayoutEffect, useRef, type KeyboardEvent } from 'react'
+import { memo, useMemo } from 'react'
 import { fromKey, longDate } from '../diary/day'
+import { styledOf } from '../diary/styled'
 import { PAGE_W, type Day } from '../diary/types'
 import { Things } from './Things'
-
-export interface CaretRequest {
-  page: number
-  caret: number
-}
-
-export interface PageTools {
-  typing: boolean
-  caret: CaretRequest | null
-  onText: (page: number, text: string, caret: number) => void
-  /** Keeps half-typed characters from some keyboards without moving text to the next page yet. */
-  onDraft: (page: number, text: string) => void
-  onBackToPrevious: (page: number) => void
-  onFocusPage: (page: number) => void
-}
+import { Writing, type CaretRequest, type WritingTools } from './Writing'
 
 interface Props {
   day: Day
@@ -24,64 +11,26 @@ interface Props {
   /** Distance from the left of the container. */
   left?: number
   hint?: string
+  caret?: CaretRequest | null
   /** Without these it is a still picture, used while a sheet is turning. */
-  tools?: PageTools
+  tools?: WritingTools
 }
 
 /** One side of a sheet of paper, with its date and typed text. */
-export const Page = memo(function Page({ day, index, left = 0, hint, tools }: Props) {
+export const Page = memo(function Page({ day, index, left = 0, hint, caret, tools }: Props) {
   const page = day.pages[index]
-  const area = useRef<HTMLTextAreaElement>(null)
-  const composing = useRef(false)
-  const typing = !!tools?.typing
-
-  const caret = tools?.caret
-  useLayoutEffect(() => {
-    if (caret?.page !== index || !area.current) return
-    area.current.focus({ preventScroll: true })
-    area.current.setSelectionRange(caret.caret, caret.caret)
-  }, [caret, index])
-
+  const { ink, hand } = day
+  const text = useMemo(() => page && styledOf(page, { ink, hand }), [page, ink, hand])
   const isLeft = index % 2 === 0
   const side = isLeft ? 'left' : 'right'
-  if (!page) return <section className={`page ${side}`} style={{ left }} />
-
-  const onKeyDown = (e: KeyboardEvent<HTMLTextAreaElement>) => {
-    const el = e.currentTarget
-    if (e.key === 'Backspace' && index > 0 && !el.selectionStart && !el.selectionEnd) {
-      e.preventDefault()
-      tools!.onBackToPrevious(index)
-    }
-  }
+  if (!text) return <section className={`page ${side}`} style={{ left }} />
 
   return (
     <section className={`page ${side}`} style={{ left }} data-page={index} aria-label={`${longDate(day.date)}, page ${index + 1}`}>
-      <header className={`page-head hand-${day.hand}`}>
+      <header className={`page-head hand-${hand}`}>
         {isLeft ? <h1>{longDate(day.date)}</h1> : <span>{fromKey(day.date).getFullYear()}</span>}
       </header>
-      <textarea
-        ref={area}
-        className={`writing hand-${day.hand} ink-${day.ink}`}
-        value={page.text}
-        readOnly={!typing}
-        tabIndex={typing ? 0 : -1}
-        spellCheck={false}
-        dir="auto"
-        placeholder={hint}
-        aria-label={`Write on page ${index + 1}`}
-        onFocus={() => tools?.onFocusPage(index)}
-        onKeyDown={onKeyDown}
-        onCompositionStart={() => (composing.current = true)}
-        onCompositionEnd={(e) => {
-          composing.current = false
-          tools?.onText(index, e.currentTarget.value, e.currentTarget.selectionStart)
-        }}
-        onChange={(e) => {
-          if (composing.current) tools?.onDraft(index, e.target.value)
-          else tools?.onText(index, e.target.value, e.target.selectionStart)
-        }}
-        onScroll={(e) => (e.currentTarget.scrollTop = 0)}
-      />
+      <Writing index={index} text={text} hint={hint} hintHand={hand} caret={caret} tools={tools} />
       <span className="page-number">{index + 1}</span>
       {tools ? null : <Things day={day} page={index} />}
     </section>
