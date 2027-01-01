@@ -5,7 +5,7 @@ import { flowText, splitToFit } from './flow'
 // Like a real page, a space at the very end of a line takes no room.
 const roomy = (t: string) => t.replace(/ $/, '').length <= 10 && t.split('\n').length <= 3
 const split = (t: string) => splitToFit(t, (n) => roomy(t.slice(0, n)))
-const fits = (s: Styled) => roomy(s.text)
+const fits = (_page: number, s: Styled) => roomy(s.text)
 const dark = (t: string) => written(t, { ink: 'ink', hand: 'neat' })
 const red = (t: string) => written(t, { ink: 'ribbon', hand: 'flowing' })
 const run = (texts: string[], caret: number) => {
@@ -31,7 +31,7 @@ describe('flowText', () => {
   it('adds pages for a long paste and loses nothing', () => {
     const words = 'one two three four five six seven eight nine ten'
     const r = run([words, ''], words.length)
-    expect(r.pages.every(fits)).toBe(true)
+    expect(r.pages.every((p, i) => fits(i, p))).toBe(true)
     expect(r.texts.join('')).toBe(words)
     expect(r.page).toBe(r.texts.length - 1)
     expect(r.caret).toBe(r.texts[r.page].length)

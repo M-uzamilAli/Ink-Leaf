@@ -2,6 +2,7 @@ import { memo, useMemo } from 'react'
 import { fromKey, longDate } from '../diary/day'
 import { styledOf } from '../diary/styled'
 import { PAGE_W, type Day } from '../diary/types'
+import { gapsOn, type Gap } from './around'
 import { Things } from './Things'
 import { Writing, type CaretRequest, type WritingTools } from './Writing'
 
@@ -21,6 +22,8 @@ export const Page = memo(function Page({ day, index, left = 0, hint, caret, tool
   const page = day.pages[index]
   const { ink, hand } = day
   const text = useMemo(() => page && styledOf(page, { ink, hand }), [page, ink, hand])
+  const gapKey = JSON.stringify(gapsOn(day.pages, index))
+  const gaps = useMemo<Gap[]>(() => JSON.parse(gapKey), [gapKey])
   const isLeft = index % 2 === 0
   const side = isLeft ? 'left' : 'right'
   if (!text) return <section className={`page ${side}`} style={{ left }} />
@@ -30,7 +33,7 @@ export const Page = memo(function Page({ day, index, left = 0, hint, caret, tool
       <header className={`page-head hand-${hand}`}>
         {isLeft ? <h1>{longDate(day.date)}</h1> : <span>{fromKey(day.date).getFullYear()}</span>}
       </header>
-      <Writing index={index} text={text} hint={hint} hintHand={hand} caret={caret} tools={tools} />
+      <Writing index={index} text={text} gaps={gaps} hint={hint} hintHand={hand} caret={caret} tools={tools} />
       <span className="page-number">{index + 1}</span>
       {tools ? null : <Things day={day} page={index} />}
     </section>

@@ -44,6 +44,8 @@ export interface PageData {
   text: string
   /** Which pen wrote which part of the text. Missing on pages from before words kept their own pen. */
   runs?: Run[]
+  /** Set when the text continues on the next page: the line break or nothing that stood at the cut. */
+  runsOn?: '' | '\n'
   strokes: Stroke[]
   photos: Photo[]
 }

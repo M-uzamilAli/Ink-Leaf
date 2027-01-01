@@ -1,15 +1,27 @@
 import type { Styled } from '../diary/styled'
+import type { Gap } from './around'
 
-/** Puts the text on the page, one element for each stretch written with the same pen. */
-export function paintText(el: HTMLElement, { text, runs }: Styled) {
+/**
+ * Puts the text on the page, one element for each stretch written with the same pen.
+ * Empty blocks go in front, and the browser runs the lines around them.
+ */
+export function paintText(el: HTMLElement, { text, runs }: Styled, gaps: Gap[]) {
   let at = 0
-  const parts: Node[] = runs.map((r) => {
+  const parts: Node[] = gaps.map(({ side, rows, width }) => {
+    const gap = document.createElement('i')
+    gap.className = `gap ${side}`
+    gap.contentEditable = 'false'
+    gap.style.width = `${width}px`
+    gap.style.height = `${rows * 33}px`
+    return gap
+  })
+  for (const r of runs) {
     const span = document.createElement('span')
     span.className = `ink-${r.ink} hand-${r.hand}`
     span.textContent = text.slice(at, at + r.n)
     at += r.n
-    return span
-  })
+    parts.push(span)
+  }
   // Browsers only show an empty last line, and a cursor on it, when something follows the line break.
   if (!text || text.endsWith('\n')) parts.push(document.createElement('br'))
   el.replaceChildren(...parts)

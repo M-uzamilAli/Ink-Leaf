@@ -4,6 +4,7 @@ import type { Day, PageData, Pen, Run } from './types'
 export interface Styled {
   text: string
   runs: Run[]
+  runsOn?: PageData['runsOn']
 }
 
 const samePen = (a: Pen, b: Pen) => a.ink === b.ink && a.hand === b.hand
@@ -27,9 +28,9 @@ export const written = (text: string, pen: Pen): Styled => ({
 
 /** Pages from before each word kept its own pen use the day's. */
 export function styledOf(page: PageData, day: Pen): Styled {
-  const { text, runs } = page
-  if (!runs || runs.reduce((t, r) => t + r.n, 0) !== text.length) return written(text, day)
-  return { text, runs }
+  const { text, runs, runsOn } = page
+  if (!runs || runs.reduce((t, r) => t + r.n, 0) !== text.length) return { ...written(text, day), runsOn }
+  return { text, runs, runsOn }
 }
 
 export function part({ text, runs }: Styled, from: number, to = text.length): Styled {
@@ -66,7 +67,7 @@ export function catchUp(old: Styled, now: string, pen: Pen): Styled {
 }
 
 export const withStyled = (day: Day, blank: () => PageData, pages: Styled[]): Day => {
-  const next: PageData[] = pages.map((s, i) => ({ ...(day.pages[i] ?? blank()), text: s.text, runs: s.runs }))
+  const next: PageData[] = pages.map((s, i) => ({ ...(day.pages[i] ?? blank()), text: s.text, runs: s.runs, runsOn: s.runsOn }))
   if (next.length % 2) next.push(blank())
   return { ...day, pages: next }
 }

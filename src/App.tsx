@@ -1,7 +1,8 @@
 import { BookX, CalendarDays, Settings2 } from 'lucide-react'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { Book, type CoverState } from './book/Book'
-import { flowText } from './book/flow'
+import { flowAround, gapsOn, sameGaps } from './book/around'
+import { flowText, type Fits } from './book/flow'
 import { loadHands, pageFits } from './book/measure'
 import { importPhoto } from './book/photos'
 import type { SpreadTools } from './book/Spread'
@@ -29,9 +30,26 @@ const BURST_MS = 900
 
 const sameText = (a: PageData, b?: PageData) => a.text === b?.text
 
+/** Measures words against the room that photos leave on each page. */
+const roomOn = (pages: PageData[]): Fits => {
+  const gaps = pages.map((_, i) => gapsOn(pages, i))
+  return (page, text) => pageFits(text, gaps[page] ?? [])
+}
+
+const allPages = (pages: PageData[]) => pages.map((_, i) => i)
+
+/** Days from before words ran around photos may hold more than now fits. Only what has no room moves on. */
+const settled = (day: Day): Day => {
+  if (!day.pages.some((p) => p.photos.length)) return day
+  const fits = roomOn(day.pages)
+  const words = day.pages.map((p) => styledOf(p, day))
+  return withStyled(day, blankPage, words.reduce((all, _, i) => flowText(all, i, 0, fits).pages, words))
+}
+
 export function App() {
   const diary = useDiary()
-  const { day, current, dates, prefs, setPrefs, show, load, edit, flush, refreshDates } = diary
+  const { day, current, dates, prefs, setPrefs, show, edit, flush, refreshDates } = diary
+  const load = useCallback(async (date: string) => settled(await diary.load(date)), [diary.load])
   const [page, setPage] = useState(0)
   const [cover, setCover] = useState<CoverState>('closed')
   const [failed, setFailed] = useState(false)
@@ -94,7 +112,9 @@ export function App() {
   const begin = useCallback(async () => {
     setFailed(false)
     try {
-      const [fresh] = await Promise.all([load(todayKey()), refreshDates(), loadHands()])
+      // Words can only be measured once their handwriting has loaded.
+      await Promise.all([refreshDates(), loadHands()])
+      const fresh = await load(todayKey())
       show(fresh)
       setPage(lastWritten(fresh))
       activePage.current = lastWritten(fresh)
@@ -208,8 +228,11 @@ export function App() {
   const putText = useCallback(
     (index: number, text: Styled, from: number, to = from) => {
       const now = current.current
-      const pages = now.pages.map((p, i) => (i === index ? text : styledOf(p, now)))
-      const result = flowText(pages, index, to, pageFits)
+      const pages = now.pages.map((p, i) => {
+        const old = styledOf(p, now)
+        return i === index ? { ...text, runsOn: text.text ? old.runsOn : undefined } : old
+      })
+      const result = flowText(pages, index, to, roomOn(now.pages))
       edit((d) => withStyled(d, blankPage, result.pages))
       const stayed = result.page === index
       setCaret({ page: result.page, caret: stayed ? from : result.caret, to: result.caret })
@@ -230,13 +253,20 @@ export function App() {
   )
 
   const onPages = useCallback(
-    (change: (pages: PageData[]) => PageData[], undoable: boolean) => {
+    /** `words` holds the pages as they read before a photo was picked up, so words return as it moves on. */
+    (change: (pages: PageData[]) => PageData[], undoable: boolean, words?: PageData[]) => {
       const before = current.current.pages
       const after = change(before)
       if (after === before) return
       if (undoable) remember()
       lastTyped.current = 0
-      edit((d) => ({ ...d, pages: after }))
+      const moved = after.some((p, i) => p.photos !== before[i].photos) && allPages(after).some((i) => !sameGaps(before, after, i))
+      if (!moved) return edit((d) => ({ ...d, pages: after }))
+      const from = words ?? before
+      // Pages added while carrying a photo only hold words that are put back here.
+      const pages = after.slice(0, from.length)
+      const changed = allPages(pages).filter((i) => !sameGaps(from, pages, i))
+      edit((d) => withStyled({ ...d, pages }, blankPage, flowAround(from.map((p) => styledOf(p, d)), changed, roomOn(pages))))
     },
     [current, edit, remember],
   )
@@ -327,14 +357,18 @@ export function App() {
     }),
     [current, hand, ink, onText, single, tool],
   )
+  const pickedUp = useRef<PageData[]>([])
   const thingActions = useMemo(
     () => ({
       movable: tool === 'write',
       single,
-      onPhoto: (id: string, patch: Partial<Photo>, undoable: boolean) => onPages((all) => placePhoto(all, id, patch), undoable),
+      onPhoto: (id: string, patch: Partial<Photo>, undoable: boolean) => {
+        if (undoable) pickedUp.current = current.current.pages
+        onPages((all) => placePhoto(all, id, patch), undoable, pickedUp.current)
+      },
       onRemove: (id: string) => onPages((all) => all.map((p) => ({ ...p, photos: p.photos.filter((f) => f.id !== id) })), true),
     }),
-    [onPages, single, tool],
+    [current, onPages, single, tool],
   )
   const tools: SpreadTools = {
     tool,

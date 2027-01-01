@@ -1,6 +1,7 @@
 import { useEffect, useLayoutEffect, useRef } from 'react'
 import { catchUp, replace, type Styled } from '../diary/styled'
 import type { HandKey, Pen } from '../diary/types'
+import type { Gap } from './around'
 import { offsetAt, paintText, select, selectionIn } from './editing'
 
 export interface WritingTools {
@@ -24,6 +25,8 @@ export interface CaretRequest {
 interface Props {
   index: number
   text: Styled
+  /** Parts of the lines taken up by photos. */
+  gaps: Gap[]
   hint?: string
   hintHand: HandKey
   caret?: CaretRequest | null
@@ -35,9 +38,9 @@ interface Props {
  * The browser never edits it directly: each edit is worked out on our own copy of the text and painted back,
  * which is what lets every word keep its own ink and handwriting.
  */
-export function Writing({ index, text, hint, hintHand, caret, tools }: Props) {
+export function Writing({ index, text, gaps, hint, hintHand, caret, tools }: Props) {
   const root = useRef<HTMLDivElement>(null)
-  const painted = useRef<Styled | null>(null)
+  const painted = useRef<{ text: Styled; gaps: Gap[] } | null>(null)
   const composing = useRef(false)
   const typing = !!tools?.typing
   const now = useRef({ index, text, tools })
@@ -45,11 +48,11 @@ export function Writing({ index, text, hint, hintHand, caret, tools }: Props) {
 
   useLayoutEffect(() => {
     const el = root.current!
-    if (composing.current || painted.current === text) return
+    if (composing.current || (painted.current?.text === text && painted.current.gaps === gaps)) return
     const focused = document.activeElement === el
     const kept = focused ? selectionIn(el) : null
-    paintText(el, text)
-    painted.current = text
+    paintText(el, text, gaps)
+    painted.current = { text, gaps }
     if (kept) select(el, Math.min(kept[0], text.text.length), Math.min(kept[1], text.text.length))
   })
 
