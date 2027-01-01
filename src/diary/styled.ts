@@ -57,10 +57,10 @@ export const join = (...parts: Styled[]): Styled => ({
   runs: tidy(parts.flatMap((p) => p.runs)),
 })
 
-/** The marks that every chosen word already has. */
+/** The marks that every chosen word already has, in the same colour. */
 export const marksOf = (s: Styled, from: number, to: number): Marks => {
   const { runs } = part(s, from, to)
-  return Object.fromEntries(MARKS.map((m) => [m, runs.length > 0 && runs.every((r) => r[m])]))
+  return Object.fromEntries(MARKS.map((m) => [m, runs.every((r) => r[m] === runs[0][m]) && runs[0]?.[m]]).filter(([, on]) => on))
 }
 
 /** Writing in the middle of bold words is bold too. */
@@ -68,7 +68,7 @@ function marksAround(s: Styled, from: number, to: number): Marks {
   if (!from || to >= s.text.length) return {}
   const before = part(s, from - 1, from).runs[0]
   const after = part(s, to, to + 1).runs[0]
-  return Object.fromEntries(MARKS.filter((m) => before[m] && after[m]).map((m) => [m, true]))
+  return Object.fromEntries(MARKS.filter((m) => before[m] && after[m]).map((m) => [m, before[m]]))
 }
 
 export const replace = (s: Styled, from: number, to: number, text: string, pen: Pen & Marks) =>

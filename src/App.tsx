@@ -15,11 +15,11 @@ import { Emphasis } from './controls/Emphasis'
 import { FindDay } from './controls/FindDay'
 import { Settings } from './controls/Settings'
 import { Tray } from './controls/Tray'
-import { blankPage, isBlankDay, isBlankPage, todayKey } from './diary/day'
+import { blankPage, isBlankDay, isBlankPage, longDate, todayKey } from './diary/day'
 import { placePhoto } from './diary/place'
 import { marksOf, rewrite, styledOf, withStyled, type Styled } from './diary/styled'
 import { clearUnusedPhotos } from './diary/store'
-import type { Day, Mark, Marks, Nib, PageData, Pen, Photo, Tool } from './diary/types'
+import type { Day, Glow, Mark, Marks, Nib, PageData, Pen, Photo, Tool } from './diary/types'
 import { useDiary } from './diary/useDiary'
 
 const OPEN_MS = 1100
@@ -374,6 +374,26 @@ export function App() {
     }
   }, [addPhotos, cover, go, redo, sheet, tool, undo])
 
+  const mark = prefs.bookmark
+  const marked = !!mark && mark.date === day.date && (single ? mark.page === page : mark.page >> 1 === page >> 1)
+  const placeRibbon = () =>
+    setPrefs({ bookmark: { date: day.date, page: Math.min(Math.max(activePage.current, first), first + perView - 1) } })
+  const goToRibbon = async () => {
+    if (!mark) return
+    const now = current.current
+    const sameDay = mark.date === now.date
+    try {
+      if (!sameDay && !(await flush())) return notSaved()
+      const found = sameDay ? now : await load(mark.date)
+      const pages = [...found.pages]
+      // Empty sheets at the end are not kept, but the ribbon may lie on one.
+      while (pages.length <= mark.page) pages.push(blankPage(), blankPage())
+      await play({ day: { ...found, pages }, page: mark.page }, (sameDay ? mark.page > page : mark.date > now.date) ? 1 : -1)
+    } catch {
+      setNotice('That page could not be opened. Try again.')
+    }
+  }
+
   const { ink, hand } = prefs
   const pageTools = useMemo(
     () => ({
@@ -474,12 +494,18 @@ export function App() {
   }
 
   /** Marks the selected words. With none selected, what you write next is marked. */
-  const mark = (kind: Mark) => {
-    const on = !marksNow()[kind]
-    if (selection()) restyle({ [kind]: on || undefined })
-    else setMarks((m) => ({ ...m, [kind]: on }))
+  const standOut = (change: Marks) => (selection() ? restyle(change) : setMarks((m) => ({ ...m, ...change })))
+  const onMark = (kind: Mark) => standOut({ [kind]: marksNow()[kind] ? undefined : kind === 'glow' ? prefs.glow : true })
+  markRef.current = onMark
+  const marking = {
+    marks: marksNow,
+    glow: prefs.glow,
+    onMark,
+    onGlow: (glow: Glow) => {
+      setPrefs({ glow })
+      standOut({ glow })
+    },
   }
-  markRef.current = mark
 
   const closeCover = async () => {
     if (!(await flush())) return notSaved()
@@ -537,8 +563,7 @@ export function App() {
           }}
           onNib={setNib}
           onPen={pickPen}
-          marks={marksNow}
-          onMark={mark}
+          marking={marking}
           onPhotos={(files) => void addPhotos(Math.min(Math.max(activePage.current, first), first + perView - 1), files)}
           onUndo={undo}
         />
@@ -557,7 +582,13 @@ export function App() {
           back={backName}
           forward={forwardName}
           addsPages={forward === 'sheet'}
-          onToday={() => (day.date === todayKey() ? startWriting() : void goToDay(todayKey()))}
+          ribbon={{
+            here: marked,
+            place: mark && `${longDate(mark.date)}, page ${mark.page + 1}`,
+            onPut: placeRibbon,
+            onGo: () => void goToRibbon(),
+            onTakeOut: () => setPrefs({ bookmark: null }),
+          }}
           title={
             <>
               <svg viewBox="200 160 160 190" aria-hidden="true">
@@ -570,7 +601,7 @@ export function App() {
         />
       </main>
 
-      {open && !sheet && tool === 'write' ? <Emphasis marks={marksNow} onMark={mark} /> : null}
+      {open && !sheet && tool === 'write' ? <Emphasis {...marking} /> : null}
 
       <nav className="rail places" aria-label="Diary" inert={!open}>
         <button aria-label="Find a day" title="Find a day" onClick={() => setSheet('days')}>

@@ -67,6 +67,11 @@ export function FindDay({ open, dates, onPick, onClose }: Props) {
           )
         })}
       </div>
+      {open === today ? null : (
+        <button className="plain" onClick={() => onPick(today)}>
+          Go to today
+        </button>
+      )}
       <p className="note">
         {dates.length ? (
           <>

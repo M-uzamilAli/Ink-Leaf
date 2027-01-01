@@ -8,7 +8,17 @@ export interface Pen {
 }
 /** Ways to make words stand out. */
 export type Mark = 'bold' | 'under' | 'glow' | 'strike'
-export type Marks = Partial<Record<Mark, boolean>>
+/** Colour of the highlighter. */
+export type Glow = 'yellow' | 'orange' | 'pink' | 'green' | 'blue'
+export interface Marks extends Partial<Record<Exclude<Mark, 'glow'>, boolean>> {
+  /** True on words from before there were colours to pick: they keep the cover's own marker. */
+  glow?: Glow | true
+}
+/** Where the ribbon lies. */
+export interface Bookmark {
+  date: string
+  page: number
+}
 /** How hurriedly words were typed: 1 is brisk, 2 is rushed. */
 export type Pace = 1 | 2
 /** How strongly hurried words show it. Only changes how they look, never where they sit. */

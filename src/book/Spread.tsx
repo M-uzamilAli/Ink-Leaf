@@ -35,6 +35,8 @@ interface Props {
   back: string | null
   forward: string | null
   addsPages: boolean
+  /** The ribbon lies here. */
+  marked: boolean
 }
 
 const NIB_SIZE: Record<Nib, number> = { fine: 4, broad: 9 }
@@ -43,7 +45,7 @@ const NIB_SIZE: Record<Nib, number> = { fine: 4, broad: 9 }
 let stylusSeen = false
 
 /** The open pages. One surface takes the pen, so a line can run from one page to the other. */
-export function Spread({ day, page, single, tools, turner, hints, back, forward, addsPages }: Props) {
+export function Spread({ day, page, single, tools, turner, hints, back, forward, addsPages, marked }: Props) {
   const root = useRef<HTMLDivElement>(null)
   const [live, setLive] = useState<Omit<Stroke, 'id'> | null>(null)
   const [rubbed, setRubbed] = useState<Map<number, Set<number>> | null>(null)
@@ -254,6 +256,7 @@ export function Spread({ day, page, single, tools, turner, hints, back, forward,
       {single ? null : <Page key={day.date + (first + 1)} day={day} index={first + 1} left={PAGE_W} hint={hints?.[1]} caret={tools.caret} rubbed={rubbed?.get(first + 1)} tools={tools.page} />}
       {back ? <div className="edge back" {...edge(-1)} /> : null}
       {forward ? <div className="edge forward" {...edge(1)} /> : null}
+      {marked ? <div className="ribbon-length" style={{ left: single ? 0 : PAGE_W }} /> : null}
       <Things key={`things ${day.date} ${first >> 1}`} day={day} page={first} actions={tools.things} />
       {live ? (
         <svg className="ink" style={{ left: -origin }} viewBox="0 0 1080 660" aria-hidden="true">

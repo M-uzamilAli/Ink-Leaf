@@ -1,4 +1,5 @@
 import { useLayoutEffect, useRef, useState, type ComponentProps, type ReactNode } from 'react'
+import { BookmarkPlus } from 'lucide-react'
 import { Leaf } from './Leaf'
 import { BlankPage, Page } from './Page'
 import { Spread } from './Spread'
@@ -11,19 +12,34 @@ const HEIGHT = 692
 const RIBBON = 26
 const LINE = 33
 
-interface Props extends ComponentProps<typeof Spread> {
+export interface Ribbon {
+  /** It lies between the pages that are open. */
+  here: boolean
+  /** The page it marks, in words. Null when it marks none. */
+  place: string | null
+  onPut: () => void
+  onGo: () => void
+  onTakeOut: () => void
+}
+
+interface Props extends Omit<ComponentProps<typeof Spread>, 'marked'> {
   cover: CoverState
   title: ReactNode
   onOpen: () => void
-  onToday: () => void
+  ribbon: Ribbon
 }
 
-export function Book({ cover, title, onOpen, onToday, ...spread }: Props) {
+export function Book({ cover, title, onOpen, ribbon, ...spread }: Props) {
   const { day, page, single, turner } = spread
   const stage = useRef<HTMLDivElement>(null)
   const [scale, setScale] = useState(0.8)
   const width = single ? HALF + 16 : HALF * 2
   const shut = cover !== 'open'
+  const tail = ribbon.here
+    ? { name: 'Take the bookmark out', act: ribbon.onTakeOut }
+    : ribbon.place
+      ? { name: `Go to your bookmark: ${ribbon.place}`, act: ribbon.onGo }
+      : { name: 'Bookmark this page', act: ribbon.onPut }
 
   useLayoutEffect(() => {
     const el = stage.current!
@@ -62,8 +78,13 @@ export function Book({ cover, title, onOpen, onToday, ...spread }: Props) {
           <div className="book-body" inert={shut}>
             {single ? null : <div className="half left" />}
             <div className="half right" />
-            <Spread {...spread} />
-            <button className="ribbon" aria-label="Go to today" title="Today" onClick={onToday} />
+            <Spread {...spread} marked={ribbon.here} />
+            <button className={`ribbon${ribbon.place ? '' : ' is-loose'}`} aria-label={tail.name} title={tail.name} onClick={tail.act} />
+            {ribbon.place && !ribbon.here ? (
+              <button className="ribbon-move" aria-label="Move the bookmark to this page" title="Move the bookmark to this page" onClick={ribbon.onPut}>
+                <BookmarkPlus aria-hidden="true" />
+              </button>
+            ) : null}
             {turner.job ? leaf(turner.job) : null}
           </div>
           {shut ? (

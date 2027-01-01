@@ -40,11 +40,19 @@ describe('words that stand out', () => {
   const bold = rewrite(written('one two three', dark), 4, 7, { bold: true })
   it('marks only the chosen words', () => {
     expect(marksOf(bold, 4, 7).bold).toBe(true)
-    expect(marksOf(bold, 3, 7).bold).toBe(false)
+    expect(marksOf(bold, 3, 7).bold).toBeFalsy()
   })
   it('joins up again when the mark is taken off', () => expect(rewrite(bold, 4, 7, { bold: undefined }).runs).toHaveLength(1))
   it('writes bold inside a bold word, and plain after it', () => {
     expect(marksOf(replace(bold, 5, 5, 'x', dark), 4, 8).bold).toBe(true)
-    expect(marksOf(replace(bold, 7, 7, 'x', dark), 7, 8).bold).toBe(false)
+    expect(marksOf(replace(bold, 7, 7, 'x', dark), 7, 8).bold).toBeFalsy()
+  })
+  it('keeps highlights of different colours apart, and lets one be changed', () => {
+    const pink = rewrite(written('one two three', dark), 4, 7, { glow: 'pink' })
+    const both = rewrite(pink, 7, 13, { glow: 'blue' })
+    expect(marksOf(both, 4, 7).glow).toBe('pink')
+    expect(marksOf(both, 4, 13).glow).toBeFalsy()
+    expect(marksOf(replace(both, 5, 5, 'x', dark), 4, 8).glow).toBe('pink')
+    expect(rewrite(both, 4, 7, { glow: 'blue' }).runs).toHaveLength(2)
   })
 })

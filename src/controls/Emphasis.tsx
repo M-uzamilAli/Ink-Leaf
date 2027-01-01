@@ -1,6 +1,6 @@
 import { Bold, Highlighter, Strikethrough, Underline, type LucideIcon } from 'lucide-react'
 import { useEffect, useState } from 'react'
-import type { Mark, Marks } from '../diary/types'
+import type { Glow, Mark, Marks } from '../diary/types'
 
 const KINDS: { key: Mark; name: string; keys: string; Icon: LucideIcon }[] = [
   { key: 'bold', name: 'Bold', keys: 'Ctrl+B', Icon: Bold },
@@ -9,26 +9,54 @@ const KINDS: { key: Mark; name: string; keys: string; Icon: LucideIcon }[] = [
   { key: 'strike', name: 'Cross out', keys: 'Ctrl+Shift+X', Icon: Strikethrough },
 ]
 
-interface Props {
+const GLOWS: { key: Glow; name: string }[] = [
+  { key: 'yellow', name: 'Yellow' },
+  { key: 'orange', name: 'Orange' },
+  { key: 'pink', name: 'Pink' },
+  { key: 'green', name: 'Green' },
+  { key: 'blue', name: 'Blue' },
+]
+
+export interface MarkProps {
   marks: () => Marks
+  /** The highlighter used last. */
+  glow: Glow
   onMark: (kind: Mark) => void
+  onGlow: (glow: Glow) => void
 }
 
-export function MarkButtons({ marks, onMark }: Props) {
+export function MarkButtons({ marks, glow, onMark }: MarkProps) {
   const on = marks()
   return KINDS.map(({ key, name, keys, Icon }) => (
     <button key={key} aria-label={name} title={`${name} (${keys})`} aria-pressed={!!on[key]} onClick={() => onMark(key)}>
       <Icon aria-hidden="true" />
+      {key === 'glow' ? <span className={`glow-tip glow-${glow}`} /> : null}
     </button>
   ))
 }
 
+/** Colours to highlight with, shown once the highlighter is in use. */
+export function GlowRow({ marks, onGlow }: MarkProps) {
+  const on = marks().glow
+  if (!on) return null
+  return (
+    <div className="pen-row glows" role="group" aria-label="Highlight colour">
+      {GLOWS.map(({ key, name }) => (
+        <button key={key} aria-label={`${name} highlight`} title={name} aria-pressed={on === key} onClick={() => onGlow(key)}>
+          <span className={`glow-dot glow-${key}`} />
+        </button>
+      ))}
+    </div>
+  )
+}
+
 const WIDTH = 184
-const HEIGHT = 48
+/** With the highlight colours showing. */
+const TALL = 92
 
 /** A small slip that comes up beside the words you select. */
-export function Emphasis({ marks, onMark }: Props) {
-  const [spot, setSpot] = useState<{ left: number; top: number } | null>(null)
+export function Emphasis(props: MarkProps) {
+  const [spot, setSpot] = useState<{ left: number; top?: number; bottom?: number } | null>(null)
 
   useEffect(() => {
     let down = false
@@ -44,11 +72,11 @@ export function Emphasis({ marks, onMark }: Props) {
         if (down || !range || !inside || !range.toString().trim()) return setSpot(null)
         const box = range.getBoundingClientRect()
         const left = Math.max(8, Math.min(innerWidth - WIDTH - 8, (box.left + box.right - WIDTH) / 2))
-        const above = box.top - HEIGHT - 8
         const below = box.bottom + 10
         // Phones put their own menu above the words.
-        const under = above < 8 || (matchMedia('(pointer: coarse)').matches && below + HEIGHT < innerHeight)
-        setSpot({ left, top: under ? Math.min(below, innerHeight - HEIGHT - 8) : above })
+        const under = box.top < TALL + 16 || (matchMedia('(pointer: coarse)').matches && below + TALL < innerHeight)
+        // Held by the side nearest the words, so the colours open away from them.
+        setSpot(under ? { left, top: Math.min(below, innerHeight - TALL - 8) } : { left, bottom: innerHeight - box.top + 8 })
       })
     }
     const press = (e: PointerEvent) => {
@@ -81,8 +109,11 @@ export function Emphasis({ marks, onMark }: Props) {
   if (!spot) return null
   return (
     // Pressing a button must not drop the selected words.
-    <div className="emphasis" role="toolbar" aria-label="Make the words stand out" style={spot} onMouseDown={(e) => e.preventDefault()}>
-      <MarkButtons marks={marks} onMark={onMark} />
+    <div className={`emphasis${spot.top === undefined ? ' is-above' : ''}`} role="toolbar" aria-label="Make the words stand out" style={spot} onMouseDown={(e) => e.preventDefault()}>
+      <div className="pen-row">
+        <MarkButtons {...props} />
+      </div>
+      <GlowRow {...props} />
     </div>
   )
 }

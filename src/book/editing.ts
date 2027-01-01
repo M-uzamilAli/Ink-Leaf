@@ -41,7 +41,7 @@ export function paintText(el: HTMLElement, { text, runs }: Styled, gaps: Gap[], 
       }
       if (push) span.style.marginLeft = `${push}px`
     }
-    span.className = `ink-${r.ink} hand-${r.hand}${r.pace ? ` pace-${r.pace}` : ''}${MARKS.map((m) => (r[m] ? ` mark-${m}` : '')).join('')}${r.rubbed ? ' rubbed' : ''}`
+    span.className = `ink-${r.ink} hand-${r.hand}${r.pace ? ` pace-${r.pace}` : ''}${MARKS.map((m) => (r[m] ? ` mark-${m}` : '')).join('')}${typeof r.glow === 'string' ? ` glow-${r.glow}` : ''}${r.rubbed ? ' rubbed' : ''}`
     span.textContent = text.slice(at, to)
     at = to
     parts.push(span)
