@@ -1162,23 +1162,26 @@ main {
   fill: rgb(60 20 10 / 0.28);
 }
 /* A paper tag on the desk. Until something is marked it says what it does; after that, only when pointed at. */
+/* Only a faint sign beside the ribbon. It becomes a slip of paper with words when you point at it. */
 .ribbon-put {
   position: absolute;
-  left: 600px;
-  top: 694px;
-  height: 24px;
+  left: 598px;
+  top: 695px;
+  height: 22px;
   display: flex;
   align-items: center;
-  padding: 0 5px;
+  padding: 0 4px;
+  color: color-mix(in srgb, var(--on-desk) 75%, transparent);
+  border-radius: 11px;
+  font-size: 13px;
+  line-height: 22px;
+  white-space: nowrap;
+  transition: opacity 0.35s, color 0.16s, background-color 0.16s;
+  animation: come-up 0.2s 0.15s ease-out backwards;
+}
+.ribbon-put:is(:hover, :focus-visible) {
   color: var(--ink);
   background: var(--paper);
-  border-radius: 12px;
-  box-shadow: 0 1px 3px rgb(60 20 10 / 0.35);
-  font-size: 14px;
-  line-height: 24px;
-  white-space: nowrap;
-  transition: opacity 0.35s;
-  animation: come-up 0.2s 0.15s ease-out backwards;
 }
 .ribbon-put::after {
   content: '';
@@ -1186,10 +1189,8 @@ main {
   inset: -12px -8px -8px;
 }
 .ribbon-put svg.lucide {
-  width: 16px;
-  height: 16px;
-  color: var(--ribbon);
-  stroke-width: 2.4;
+  width: 14px;
+  height: 14px;
 }
 .ribbon-put span {
   display: grid;
@@ -1202,16 +1203,8 @@ main {
   font-weight: 400;
   text-indent: 5px;
 }
-.ribbon-put.is-new span,
-.ribbon-put:hover span,
-.ribbon-put:focus-visible span {
+.ribbon-put:is(:hover, :focus-visible) span {
   grid-template-columns: 1fr;
-}
-/* Fingers cannot point without pressing, so the words stay out. */
-@media (hover: none) {
-  .ribbon-put span {
-    grid-template-columns: 1fr;
-  }
 }
 .is-writing .ribbon-put:not(:focus-visible) {
   opacity: 0.25;

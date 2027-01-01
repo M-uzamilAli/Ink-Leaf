@@ -117,7 +117,7 @@ export function Book({ cover, title, onOpen, ribbon, ...spread }: Props) {
             />
             {here ? null : (
               <button
-                className={`ribbon-put${ribbon.place ? '' : ' is-new'}`}
+                className="ribbon-put"
                 onMouseDown={keepCursor}
                 onClick={(e) => {
                   ribbon.onPut()
