@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { written, type Styled } from '../diary/styled'
 import type { Stroke } from '../diary/types'
-import { isGone, rubStroke } from './ink'
+import { isGone, isTouched, rubStroke } from './ink'
 import { rubOut } from './rub'
 
 const pen = { ink: 'ink', hand: 'neat' } as const
@@ -42,4 +42,15 @@ describe('rubbing a drawn line', () => {
   })
   it('knows when the whole line is gone', () => expect(isGone(rubStroke(line, [-5, 50], [205, 50]))).toBe(true))
   it('catches a line crossed by a fast flick', () => expect(rubStroke(line, [20, -400], [20, 400]).rubs).toBeDefined())
+  it('takes more with a wider eraser, and starts a new path when its size changes', () => {
+    expect(rubStroke(line, [100, 80], [110, 80])).toBe(line)
+    const wide = rubStroke(line, [100, 80], [110, 80], 35)
+    expect(wide.rubs).toEqual([[[100, 80, 35], [110, 80]]])
+    expect(rubStroke(wide, [110, 80], [110, 50], 12).rubs).toHaveLength(2)
+  })
+  it('meets a whole line only where it can still be seen', () => {
+    expect(isTouched(line, [100, 0], [100, 100], 3)).toBe(true)
+    expect(isTouched(line, [100, 80], [150, 80], 3)).toBe(false)
+    expect(isTouched(rubStroke(line, [80, 50], [120, 50]), [100, 48], [100, 52], 3)).toBe(false)
+  })
 })

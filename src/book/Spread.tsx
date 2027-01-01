@@ -2,11 +2,11 @@ import { ChevronLeft, ChevronRight, Plus } from 'lucide-react'
 import { useRef, useState, type DragEvent, type MouseEvent, type PointerEvent } from 'react'
 import { newId } from '../diary/day'
 import { acrossX } from '../diary/place'
-import { PAGE_W, type Day, type InkKey, type Nib, type PageData, type Point, type Shape, type Stroke, type Tool } from '../diary/types'
+import { PAGE_W, type Day, type InkKey, type Nib, type PageData, type Point, type Rubber, type Shape, type Stroke, type Tool } from '../diary/types'
 import { Cloth } from './Cloth'
 import type { Vec } from './fold'
 import { lettersOn } from './editing'
-import { isGone, RUBBER, rubStroke, smooth } from './ink'
+import { isGone, isTouched, rubStroke, smooth } from './ink'
 import { InkLine } from './InkLine'
 import { Page } from './Page'
 import { shapePoints, wavy } from './shapes'
@@ -18,6 +18,7 @@ export interface SpreadTools {
   tool: Tool
   nib: Nib
   shape: Shape
+  rubber: Rubber
   ink: InkKey
   page: WritingTools
   caret: CaretRequest | null
@@ -49,6 +50,7 @@ let stylusSeen = false
 /** The open pages. One surface takes the pen, so a line can run from one page to the other. */
 export function Spread({ day, page, single, tools, turner, hints, back, forward, addsPages, marked }: Props) {
   const root = useRef<HTMLDivElement>(null)
+  const ring = useRef<HTMLDivElement>(null)
   const [live, setLive] = useState<Omit<Stroke, 'id'> | null>(null)
   const [rubbed, setRubbed] = useState<Map<number, Set<number>> | null>(null)
   const { tool } = tools
@@ -145,10 +147,13 @@ export function Spread({ day, page, single, tools, turner, hints, back, forward,
 
   /** Lines lose the part under the eraser at once. Letters vanish one by one, and leave the page when the eraser lifts. */
   const erase = (e: PointerEvent) => {
+    const { size: reach, whole, takes } = tools.rubber
+    const [acrossPad, downPad] = [Math.max(1, 3 + (reach - 10) * 0.7), Math.max(7, reach + 2)]
     let last = at(e)
     let touched = false
     let drawn = false
-    const words = [...root.current!.querySelectorAll<HTMLElement>('[data-page] .writing')].map((el) => ({
+    const pagesOfWords = takes === 'drawings' ? [] : [...root.current!.querySelectorAll<HTMLElement>('[data-page] .writing')]
+    const words = pagesOfWords.map((el) => ({
       page: Number(el.closest<HTMLElement>('[data-page]')!.dataset.page),
       gone: new Set<number>(),
       letters: lettersOn(el).map((l) => {
@@ -163,10 +168,11 @@ export function Spread({ day, page, single, tools, turner, hints, back, forward,
       tools.onPages((all) => {
         let hit = false
         const next = all.map((p, i) => {
-          if (i >> 1 !== first >> 1) return p
+          if (i >> 1 !== first >> 1 || takes === 'words') return p
           const shift = acrossX(i, 0)
-          const strokes = p.strokes.map((s) => rubStroke(s, [from[0] - shift, from[1]], [to[0] - shift, to[1]]))
-          if (strokes.every((s, n) => s === p.strokes[n])) return p
+          const [a, b]: [Vec, Vec] = [[from[0] - shift, from[1]], [to[0] - shift, to[1]]]
+          const strokes = whole ? p.strokes.filter((s) => !isTouched(s, a, b, reach)) : p.strokes.map((s) => rubStroke(s, a, b, reach))
+          if (strokes.length === p.strokes.length && strokes.every((s, n) => s === p.strokes[n])) return p
           hit = true
           return { ...p, strokes }
         })
@@ -179,13 +185,17 @@ export function Spread({ day, page, single, tools, turner, hints, back, forward,
       const steps = Math.max(1, Math.ceil(Math.hypot(to[0] - from[0], to[1] - from[1]) / 4))
       let found = false
       for (const { letters, gone } of words)
-        for (const l of letters) {
+        for (const [i, l] of letters.entries()) {
           if (gone.has(l.at)) continue
           for (let k = 0; k <= steps; k++) {
             const x = from[0] + ((to[0] - from[0]) * k) / steps
             const y = from[1] + ((to[1] - from[1]) * k) / steps
-            if (x < l.left - 3 || x > l.right + 3 || Math.abs(y - l.middle) > RUBBER + 2) continue
-            for (let n = 0; n < l.n; n++) gone.add(l.at + n)
+            if (x < l.left - acrossPad || x > l.right + acrossPad || Math.abs(y - l.middle) > downPad) continue
+            let [a, b] = [i, i]
+            // Letters with nothing between them are one word.
+            while (whole && a && letters[a - 1].at + letters[a - 1].n === letters[a].at) a--
+            while (whole && letters[b + 1]?.at === letters[b].at + letters[b].n) b++
+            for (let n = letters[a].at; n < letters[b].at + letters[b].n; n++) gone.add(n)
             found = true
             break
           }
@@ -213,7 +223,17 @@ export function Spread({ day, page, single, tools, turner, hints, back, forward,
     )
   }
 
+  /** A ring under the eraser shows how much it takes. */
+  const showRing = (e: PointerEvent) => {
+    if (!ring.current) return
+    const [x, y] = at(e)
+    ring.current.style.translate = `${x - origin}px ${y}px`
+    ring.current.style.opacity = (e.target as Element).closest('.edge') ? '0' : '1'
+  }
+  const hideRing = () => void (ring.current && (ring.current.style.opacity = '0'))
+
   const onPointerDown = (e: PointerEvent<HTMLDivElement>) => {
+    showRing(e)
     if (e.button > 0 && e.button !== 5) return
     const target = e.target as Element
     if (target.closest('.edge')) return
@@ -264,6 +284,9 @@ export function Spread({ day, page, single, tools, turner, hints, back, forward,
       className={`spread tool-${tool}`}
       style={{ width }}
       onPointerDown={onPointerDown}
+      onPointerMove={showRing}
+      onPointerLeave={hideRing}
+      onPointerUp={(e) => e.pointerType === 'touch' && hideRing()}
       onMouseDown={(e) => (tool === 'pen' || tool === 'eraser') && e.preventDefault()}
       onDragOver={(e) => e.preventDefault()}
       onDrop={(e: DragEvent) => {
@@ -281,6 +304,7 @@ export function Spread({ day, page, single, tools, turner, hints, back, forward,
       {forward ? <div className="edge forward" {...edge(1)} /> : null}
       <Cloth key={`ribbon ${day.date} ${first}`} part="page" lies={marked} left={single ? 0 : PAGE_W} />
       <Things key={`things ${day.date} ${first >> 1}`} day={day} page={first} actions={tools.things} />
+      {tool === 'eraser' ? <div ref={ring} className="rubber-ring" style={{ width: tools.rubber.size * 2, height: tools.rubber.size * 2, margin: -tools.rubber.size, opacity: 0 }} /> : null}
       {live ? (
         <svg className="ink" style={{ left: -origin }} viewBox="0 0 1080 660" aria-hidden="true">
           <InkLine stroke={live} drawing />

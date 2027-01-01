@@ -39,6 +39,15 @@ export type Tool = 'read' | 'write' | 'pen' | 'eraser'
 export type LineKind = 'solid' | 'dashed' | 'dotted' | 'wavy'
 /** What the pen draws: whatever the hand does, or a shape pulled out from corner to corner. */
 export type Shape = 'free' | 'line' | 'arrow' | 'box' | 'circle' | 'triangle' | 'star' | 'heart'
+/** A path of the eraser. The first point may also say how far it reached to each side; 10 if it does not. */
+export type Rub = [x: number, y: number, reach?: number][]
+export interface Rubber {
+  /** How far it reaches from its middle, in page units. */
+  size: number
+  /** Takes a whole line, shape or word at a touch, instead of only what lies under it. */
+  whole: boolean
+  takes: 'all' | 'drawings' | 'words'
+}
 export interface Nib {
   /** Thickness, in page units. */
   size: number
@@ -60,7 +69,7 @@ export interface Stroke {
   /** The points are exactly where the line goes, as in shapes, and it is equally thick all along. A point with no pressure starts a new part. */
   ruled?: boolean
   /** Paths the eraser took over this line. */
-  rubs?: [number, number][][]
+  rubs?: Rub[]
 }
 
 /** What keeps a photo on the page. */

@@ -1,5 +1,5 @@
 import { getStroke, getStrokePoints } from 'perfect-freehand'
-import type { Point, Stroke } from '../diary/types'
+import type { Point, Rub, Stroke } from '../diary/types'
 
 export type Drawn = Pick<Stroke, 'points' | 'size' | 'pressed' | 'dash' | 'ruled'>
 
@@ -54,7 +54,9 @@ export function inkPath({ points, size, pressed }: Pick<Stroke, 'points' | 'size
   return `${d}Z`
 }
 
-function distance(px: number, py: number, a: Point, b: Point) {
+type Spot = readonly [number, number, ...unknown[]]
+
+function distance(px: number, py: number, a: Spot, b: Spot) {
   const dx = b[0] - a[0]
   const dy = b[1] - a[1]
   const len = dx * dx + dy * dy
@@ -65,14 +67,15 @@ function distance(px: number, py: number, a: Point, b: Point) {
 export const touchesStroke = (s: Stroke, x: number, y: number, reach = 9) =>
   s.points.some((p, i) => distance(x, y, p, s.points[i + 1] ?? p) <= reach + s.size / 2)
 
-/** Half the width of the eraser. */
-export const RUBBER = 10
+/** How far the eraser reaches when nothing else is said. */
+const RUBBER = 10
+export const reachOf = (path: Rub) => path[0][2] ?? RUBBER
 
 /** Rubs along a short path. What lies under it is no longer drawn; the rest of the line keeps its exact shape. */
-export function rubStroke(s: Stroke, from: readonly [number, number], to: readonly [number, number]): Stroke {
+export function rubStroke(s: Stroke, from: readonly [number, number], to: readonly [number, number], reach = RUBBER): Stroke {
   const steps = Math.max(1, Math.ceil(Math.hypot(to[0] - from[0], to[1] - from[1]) / 4))
   const near = Array.from({ length: steps + 1 }, (_, i) => i / steps).some((t) =>
-    touchesStroke(s, from[0] + (to[0] - from[0]) * t, from[1] + (to[1] - from[1]) * t, RUBBER),
+    touchesStroke(s, from[0] + (to[0] - from[0]) * t, from[1] + (to[1] - from[1]) * t, reach),
   )
   if (!near) return s
   const round = (p: readonly [number, number]): [number, number] => [Math.round(p[0] * 10) / 10, Math.round(p[1] * 10) / 10]
@@ -81,22 +84,29 @@ export function rubStroke(s: Stroke, from: readonly [number, number], to: readon
   const rubs = s.rubs ?? []
   const end = rubs.at(-1)?.at(-1)
   // Carries on the same path while the eraser stays down.
-  if (end && end[0] === a[0] && end[1] === a[1]) return { ...s, rubs: [...rubs.slice(0, -1), [...rubs.at(-1)!, b]] }
-  return { ...s, rubs: [...rubs, [a, b]] }
+  if (end && end[0] === a[0] && end[1] === a[1] && reachOf(rubs.at(-1)!) === reach) return { ...s, rubs: [...rubs.slice(0, -1), [...rubs.at(-1)!, b]] }
+  return { ...s, rubs: [...rubs, [reach === RUBBER ? a : [...a, reach], b]] }
 }
 
-/** True once the eraser has been over the whole line. */
-export function isGone({ points, size, rubs }: Stroke) {
-  if (!rubs) return false
-  const reach = RUBBER - size * 0.4
-  const rubbed = (x: number, y: number) => rubs.some((path) => path.some((p, i) => distance(x, y, [...p, 0], [...(path[i + 1] ?? p), 0]) <= reach))
-  return points.every(([x, y], i) => {
+/** Goes along the line in small steps and says whether `test` holds somewhere. */
+const somewhere = ({ points }: Stroke, test: (x: number, y: number) => boolean) =>
+  points.some(([x, y], i) => {
     const [nx, ny] = points[i + 1] ?? [x, y]
     const steps = Math.max(1, Math.ceil(Math.hypot(nx - x, ny - y) / 3))
-    for (let k = 0; k < steps; k++) if (!rubbed(x + ((nx - x) * k) / steps, y + ((ny - y) * k) / steps)) return false
-    return true
+    for (let k = 0; k < steps; k++) if (test(x + ((nx - x) * k) / steps, y + ((ny - y) * k) / steps)) return true
+    return false
   })
-}
+
+/** True where the eraser has taken the full thickness of the line. */
+const isRubbed = ({ rubs = [], size }: Stroke, x: number, y: number) =>
+  rubs.some((path) => path.some((p, i) => distance(x, y, p, path[i + 1] ?? p) <= reachOf(path) - size * 0.4))
+
+/** True once the eraser has been over the whole line. */
+export const isGone = (s: Stroke) => !!s.rubs && !somewhere(s, (x, y) => !isRubbed(s, x, y))
+
+/** True when a short path of the eraser meets a part of the line that can still be seen. */
+export const isTouched = (s: Stroke, from: readonly [number, number], to: readonly [number, number], reach: number) =>
+  somewhere(s, (x, y) => distance(x, y, from, to) <= reach + s.size / 2 && !isRubbed(s, x, y))
 
 /** The area a line covers, with room for its thickness. */
 export function boundsOf({ points, size }: Stroke) {

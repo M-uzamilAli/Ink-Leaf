@@ -1,7 +1,7 @@
 import { memo, useEffect, useId, useState } from 'react'
 import { acrossX } from '../diary/place'
 import { PAGE_W, type Day, type Photo, type Stroke } from '../diary/types'
-import { boundsOf, RUBBER } from './ink'
+import { boundsOf, reachOf } from './ink'
 import { InkLine } from './InkLine'
 import { PhotoPiece } from './PhotoPiece'
 
@@ -25,7 +25,7 @@ const Rubbed = ({ id, stroke }: { id: string; stroke: Stroke }) => {
     <mask id={id} maskUnits="userSpaceOnUse" {...area}>
       <rect {...area} fill="#fff" />
       {stroke.rubs!.map((path, i) => (
-        <polyline key={i} points={path.join(' ')} fill="none" stroke="#000" strokeWidth={RUBBER * 2} strokeLinecap="round" strokeLinejoin="round" />
+        <polyline key={i} points={path.map(([x, y]) => `${x},${y}`).join(' ')} fill="none" stroke="#000" strokeWidth={reachOf(path) * 2} strokeLinecap="round" strokeLinejoin="round" />
       ))}
     </mask>
   )

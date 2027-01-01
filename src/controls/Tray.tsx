@@ -1,8 +1,8 @@
-import { Eraser, ImagePlus, MousePointer2, Pen, Type, Undo2, type LucideIcon } from 'lucide-react'
+import { Eraser, ImagePlus, MousePointer2, Pen, SlidersHorizontal, Type, Undo2, type LucideIcon } from 'lucide-react'
 import { useEffect, useRef, useState } from 'react'
 import { InkLine } from '../book/InkLine'
 import { shapePoints, wavy } from '../book/shapes'
-import type { HandKey, InkKey, LineKind, Nib, Pen as PenChoice, Point, Shape, Tool } from '../diary/types'
+import type { HandKey, InkKey, LineKind, Nib, Pen as PenChoice, Point, Rubber, Shape, Tool } from '../diary/types'
 import { GlowRow, MarkButtons, type MarkProps } from './Emphasis'
 
 const TOOLS: { key: Tool; name: string; Icon: LucideIcon }[] = [
@@ -42,6 +42,17 @@ const SHAPES: { key: Shape; name: string }[] = [
   { key: 'heart', name: 'Heart' },
 ]
 const THICKEST = 20
+/** Half the width of the smallest and the largest eraser. */
+const RUBBERS = [3, 40] as const
+const WAYS = [
+  { whole: false, name: 'Rub part', hint: 'Only what is under the eraser' },
+  { whole: true, name: 'Whole thing', hint: 'A whole line, shape or word at a touch' },
+]
+const TAKES: { key: Rubber['takes']; name: string }[] = [
+  { key: 'all', name: 'Everything' },
+  { key: 'drawings', name: 'Drawings' },
+  { key: 'words', name: 'Words' },
+]
 const SCRIBBLE: Point[] = [[3, 15], [5, 8], [9, 5], [11, 9], [9, 16], [11, 18], [15, 12], [18, 7], [20, 9], [19, 15], [22, 16]].map(([x, y]) => [x, y, 0.5])
 
 /** A little drawing made with the real pen, so what you pick is what you get. */
@@ -54,6 +65,24 @@ const ShapeIcon = ({ shape }: { shape: Shape }) => (
   <Sample size={2} points={shape === 'free' ? SCRIBBLE : shape === 'line' || shape === 'arrow' ? shapePoints(shape, [4, 20], [21, 4], 1) : shapePoints(shape, [3, 3], [22, 21], 1)} />
 )
 
+interface SizeProps {
+  name: string
+  value: number
+  min: number
+  max: number
+  /** Look of the dot that shows the size. */
+  dot: string
+  onChange: (size: number) => void
+}
+/** A slider with a dot beside it. The dot has room for its largest size, so the slider stays put. */
+const SizeSlider = ({ name, value, min, max, dot, onChange }: SizeProps) => (
+  // The rail keeps the page's selection by refusing presses; a slider needs them to be dragged.
+  <label className="pen-row thickness" title={name} onMouseDown={(e) => e.stopPropagation()}>
+    <span className={`dot ${dot}`} style={{ width: value, height: value, margin: `0 ${(max - value) / 2}px` }} />
+    <input type="range" aria-label={name} min={min} max={max} value={value} onChange={(e) => onChange(Number(e.target.value))} />
+  </label>
+)
+
 interface Props {
   tool: Tool
   nib: Nib
@@ -63,13 +92,15 @@ interface Props {
   onTool: (t: Tool) => void
   onNib: (change: Partial<Nib>) => void
   onShape: (s: Shape) => void
+  rubber: Rubber
+  onRubber: (change: Partial<Rubber>) => void
   onPen: (change: Partial<PenChoice>) => void
   marking: MarkProps
   onPhotos: (files: File[]) => void
   onUndo: () => void
 }
 
-export function Tray({ tool, nib, shape, pen, canUndo, onTool, onNib, onShape, onPen, marking, onPhotos, onUndo }: Props) {
+export function Tray({ tool, nib, shape, pen, canUndo, onTool, onNib, onShape, rubber, onRubber, onPen, marking, onPhotos, onUndo }: Props) {
   const file = useRef<HTMLInputElement>(null)
   const well = useRef<HTMLDivElement>(null)
   const [inksOpen, setInksOpen] = useState(false)
@@ -97,10 +128,10 @@ export function Tray({ tool, nib, shape, pen, canUndo, onTool, onNib, onShape, o
 
   const pickTool = (key: Tool) => {
     onTool(key)
-    // The pen comes with its choices laid out. Starting to draw puts them away.
-    setInksOpen(key === 'pen')
+    // The pen and the eraser come with their choices laid out. Starting to use them puts those away.
+    setInksOpen(key === 'pen' || key === 'eraser')
   }
-  const wellName = tool === 'pen' ? 'Ink, lines and shapes' : 'Ink and handwriting'
+  const wellName = tool === 'pen' ? 'Ink, lines and shapes' : tool === 'eraser' ? 'Eraser size and kind' : 'Ink and handwriting'
 
   return (
     <div
@@ -132,31 +163,40 @@ export function Tray({ tool, nib, shape, pen, canUndo, onTool, onNib, onShape, o
       />
       <div className="well" ref={well}>
         <button aria-label={wellName} title={wellName} aria-expanded={inksOpen} onClick={() => setInksOpen((o) => !o)}>
-          <span className={`drop ink-${pen.ink}`} />
+          {tool === 'eraser' ? <SlidersHorizontal aria-hidden="true" /> : <span className={`drop ink-${pen.ink}`} />}
         </button>
         {inksOpen ? (
           <div className="pens">
-            <div className="pen-row" role="group" aria-label="Ink">
-              {INKS.map((i) => (
-                <button key={i.key} aria-label={i.name} title={i.name} aria-pressed={pen.ink === i.key} onClick={() => onPen({ ink: i.key })}>
-                  <span className={`drop ink-${i.key}`} />
-                </button>
-              ))}
-            </div>
-            {tool === 'pen' ? (
+            {tool === 'eraser' ? null : (
+              <div className="pen-row" role="group" aria-label="Ink">
+                {INKS.map((i) => (
+                  <button key={i.key} aria-label={i.name} title={i.name} aria-pressed={pen.ink === i.key} onClick={() => onPen({ ink: i.key })}>
+                    <span className={`drop ink-${i.key}`} />
+                  </button>
+                ))}
+              </div>
+            )}
+            {tool === 'eraser' ? (
               <>
-                {/* The rail keeps the page's selection by refusing presses; a slider needs them to be dragged. */}
-                <label className="pen-row thickness" title="Thickness" onMouseDown={(e) => e.stopPropagation()}>
-                  <span className={`dot ink-${pen.ink}`} style={{ width: nib.size, height: nib.size, margin: `0 ${(THICKEST - nib.size) / 2}px` }} />
-                  <input
-                    type="range"
-                    aria-label="Thickness"
-                    min={1}
-                    max={THICKEST}
-                    value={nib.size}
-                    onChange={(e) => onNib({ size: Number(e.target.value) })}
-                  />
-                </label>
+                <SizeSlider name="Eraser size" value={rubber.size} min={RUBBERS[0]} max={RUBBERS[1]} dot="is-rubber" onChange={(size) => onRubber({ size })} />
+                <div className="pen-row words" role="group" aria-label="How much goes">
+                  {WAYS.map((w) => (
+                    <button key={w.name} title={w.hint} aria-pressed={rubber.whole === w.whole} onClick={() => onRubber({ whole: w.whole })}>
+                      {w.name}
+                    </button>
+                  ))}
+                </div>
+                <div className="pen-row words" role="group" aria-label="What it takes">
+                  {TAKES.map((t) => (
+                    <button key={t.key} aria-pressed={rubber.takes === t.key} onClick={() => onRubber({ takes: t.key })}>
+                      {t.name}
+                    </button>
+                  ))}
+                </div>
+              </>
+            ) : tool === 'pen' ? (
+              <>
+                <SizeSlider name="Thickness" value={nib.size} min={1} max={THICKEST} dot={`ink-${pen.ink}`} onChange={(size) => onNib({ size })} />
                 <div className="pen-row quarters" role="group" aria-label="Line">
                   {LINES.map((l) => (
                     <button key={l.key} aria-label={l.name} title={l.name} aria-pressed={nib.line === l.key} onClick={() => onNib({ line: l.key })}>

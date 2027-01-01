@@ -444,6 +444,7 @@ export function App() {
     tool,
     nib: prefs.nib,
     shape,
+    rubber: prefs.rubber,
     ink,
     page: pageTools,
     caret,
@@ -565,6 +566,8 @@ export function App() {
           }}
           onNib={(change) => setPrefs({ nib: { ...prefs.nib, ...change } })}
           onShape={setShape}
+          rubber={prefs.rubber}
+          onRubber={(change) => setPrefs({ rubber: { ...prefs.rubber, ...change } })}
           onPen={pickPen}
           marking={marking}
           onPhotos={(files) => void addPhotos(Math.min(Math.max(activePage.current, first), first + perView - 1), files)}

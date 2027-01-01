@@ -347,6 +347,29 @@ footer {
   background: currentColor;
   border-radius: 50%;
 }
+.dot.is-rubber {
+  background: none;
+  box-shadow: inset 0 0 0 2px var(--ink);
+}
+.rail .words button {
+  flex: auto;
+  width: auto;
+  height: 40px;
+  padding: 0 14px;
+  border-radius: 20px;
+  font-size: 15px;
+  white-space: nowrap;
+}
+.rubber-ring {
+  position: absolute;
+  left: 0;
+  top: 0;
+  border: 1.5px solid color-mix(in srgb, var(--ink) 65%, transparent);
+  background: rgb(255 255 255 / 0.25);
+  border-radius: 50%;
+  pointer-events: none;
+}
+
 /* Inks: text, drawings and the tray share these */
 .ink-ink {
   color: var(--ink);
