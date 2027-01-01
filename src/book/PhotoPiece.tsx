@@ -16,12 +16,14 @@ interface Props {
   onSelect: () => void
   /** `first` marks the start of a gesture, so undo steps back over the whole move. */
   onChange: (patch: Partial<Photo>, first: boolean) => void
+  /** The photo was carried and has now been let go. */
+  onDrop: () => void
   onRemove: () => void
 }
 
 const clamp = (v: number, min: number, max: number) => Math.max(min, Math.min(max, v))
 
-export function PhotoPiece({ photo, x, bounds, selected, movable, readOnly, onSelect, onChange, onRemove }: Props) {
+export function PhotoPiece({ photo, x, bounds, selected, movable, readOnly, onSelect, onChange, onDrop, onRemove }: Props) {
   const url = usePhotoUrl(photo.blobId)
   const figure = useRef<HTMLElement>(null)
   const [held, setHeld] = useState(false)
@@ -65,6 +67,7 @@ export function PhotoPiece({ photo, x, bounds, selected, movable, readOnly, onSe
       clearTimeout(rest)
       setHeld(false)
       setSway(0)
+      if (carry && !first) onDrop()
     }
     window.addEventListener('pointermove', move)
     window.addEventListener('pointerup', end)

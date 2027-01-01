@@ -1,5 +1,5 @@
-/** Page picked up, page turned, page put back, cover set down. */
-export type Sound = 'lift' | 'turn' | 'drop' | 'close'
+/** Page picked up, page turned, page put back, cover set down, photo laid on the page. */
+export type Sound = 'lift' | 'turn' | 'drop' | 'close' | 'photo'
 
 const TAU = 2 * Math.PI
 
@@ -10,46 +10,54 @@ function level(samples: Float32Array) {
 }
 
 /**
- * Paper moving: a breath of air with many tiny crackles in it.
+ * Soft paper moving: mostly a low breath of air, with a few rounded rustles in it.
  * `peak` is where it is loudest, from 0 (the start) to 1 (the end).
  */
-export function paper(rate: number, seconds: number, peak: number, crackle = 1) {
+export function paper(rate: number, seconds: number, peak: number, rustle = 1) {
   const out = new Float32Array(Math.ceil(rate * seconds))
-  const soften = 1 - Math.exp((-TAU * 4200) / rate)
-  const thin = 1 - Math.exp((-TAU * 900) / rate)
-  const fade = Math.exp(-1 / (rate * 0.004))
+  const pole = (hz: number) => 1 - Math.exp((-TAU * hz) / rate)
+  // Keeping the high, sharp part of the noise out is what makes it gentle.
+  const soften = pole(1300)
+  const thin = pole(180)
+  const round = pole(45)
+  const fade = Math.exp(-1 / (rate * 0.018))
   let snap = 0
-  let smooth = 0
-  let softer = 0
+  let fold = 0
+  let a = 0
+  let b = 0
+  let c = 0
   let low = 0
   for (let i = 0; i < out.length; i++) {
     const t = i / out.length
     const swell = t < peak ? Math.sin((Math.PI / 2) * (t / peak)) ** 2 : Math.cos((Math.PI / 2) * ((t - peak) / (1 - peak))) ** 2
-    if (Math.random() < (260 * swell) / rate) snap = Math.max(snap, Math.random() ** 2)
+    if (Math.random() < 45 / rate) snap = Math.max(snap, Math.random())
     snap *= fade
-    const noise = (Math.random() * 2 - 1) * (0.35 + 1.4 * crackle * snap)
-    smooth += (noise - smooth) * soften
-    // Softened twice, or it hisses like air instead of rustling.
-    softer += (smooth - softer) * soften
-    low += (softer - low) * thin
-    out[i] = (softer - low) * swell
+    // Each rustle swells up instead of snapping.
+    fold += (snap - fold) * round
+    a += ((Math.random() * 2 - 1) * (0.6 + 0.9 * rustle * fold) - a) * soften
+    b += (a - b) * soften
+    c += (b - c) * soften
+    low += (c - low) * thin
+    out[i] = (c - low) * swell
   }
   return level(out)
 }
 
-/** A cloth board coming to rest on paper: a short, low pat. */
-export function pat(rate: number) {
-  const out = new Float32Array(Math.ceil(rate * 0.3))
-  const soften = 1 - Math.exp((-TAU * 420) / rate)
+/** Something light coming to rest on paper: a short, rounded pat. `pitch` is lower for heavier things. */
+export function pat(rate: number, seconds: number, pitch: number) {
+  const out = new Float32Array(Math.ceil(rate * seconds))
+  const soften = 1 - Math.exp((-TAU * pitch * 2) / rate)
   let turn = 0
-  let smooth = 0
+  let a = 0
+  let b = 0
   for (let i = 0; i < out.length; i++) {
     const t = i / rate
-    turn += (TAU * (85 + 75 * Math.exp(-t / 0.03))) / rate
-    smooth += (Math.random() * 2 - 1 - smooth) * soften
-    const begin = Math.min(1, t / 0.004)
-    const end = Math.min(1, (0.3 - t) / 0.05)
-    out[i] = begin * end * (0.7 * Math.sin(turn) * Math.exp(-t / 0.055) + 2.2 * smooth * Math.exp(-t / 0.035))
+    turn += (TAU * pitch * (1 + 0.35 * Math.exp(-t / 0.04))) / rate
+    a += (Math.random() * 2 - 1 - a) * soften
+    b += (a - b) * soften
+    const begin = Math.sin((Math.PI / 2) * Math.min(1, t / 0.014)) ** 2
+    const end = Math.min(1, (seconds - t) / 0.05)
+    out[i] = begin * end * Math.exp(-t / (seconds * 0.2)) * (0.7 * Math.sin(turn) + 1.6 * b)
   }
   return level(out)
 }
@@ -62,13 +70,18 @@ interface Part {
 
 /** `seconds` is how long the movement on screen takes, so what is heard ends with what is seen. */
 export function partsOf(sound: Sound, rate: number, seconds: number): Part[] {
-  if (sound === 'lift') return [{ samples: paper(rate, 0.2, 0.3), volume: 0.07, after: 0 }]
-  if (sound === 'drop') return [{ samples: paper(rate, Math.max(0.16, seconds), 0.7, 0.6), volume: 0.06, after: 0 }]
-  if (sound === 'turn') return [{ samples: paper(rate, seconds + 0.08, 0.55), volume: 0.14, after: 0 }]
+  if (sound === 'lift') return [{ samples: paper(rate, 0.26, 0.45, 0.5), volume: 0.022, after: 0 }]
+  if (sound === 'drop') return [{ samples: paper(rate, Math.max(0.24, seconds), 0.6, 0.5), volume: 0.022, after: 0 }]
+  if (sound === 'turn') return [{ samples: paper(rate, seconds + 0.12, 0.5), volume: 0.06, after: 0 }]
+  if (sound === 'photo')
+    return [
+      { samples: paper(rate, 0.2, 0.4, 0.5), volume: 0.016, after: 0 },
+      { samples: pat(rate, 0.2, 170), volume: 0.06, after: 0.05 },
+    ]
   // The cover slows down before it lands, a little ahead of the very end.
   const land = seconds * 0.84
-  const touch = { samples: pat(rate), volume: 0.3, after: land }
-  return land ? [{ samples: paper(rate, land, 0.75, 0.25), volume: 0.05, after: 0.05 }, touch] : [touch]
+  const touch = { samples: pat(rate, 0.36, 95), volume: 0.13, after: land }
+  return land ? [{ samples: paper(rate, land, 0.7, 0.3), volume: 0.02, after: 0.05 }, touch] : [touch]
 }
 
 const QUIET_MS = 4000

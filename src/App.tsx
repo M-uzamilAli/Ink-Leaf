@@ -198,9 +198,13 @@ export function App() {
     return true
   }
 
-  const onSound = (sound: Sound, seconds?: number) => {
-    if (prefs.sound) playSound(sound, seconds)
-  }
+  const audible = prefs.sound
+  const onSound = useCallback(
+    (sound: Sound, seconds?: number) => {
+      if (audible) playSound(sound, seconds)
+    },
+    [audible],
+  )
   const turner = useTurn({ single, prepare, commit, onSound })
   const { play, go } = turner
 
@@ -326,10 +330,13 @@ export function App() {
           bad++
         }
       }
-      if (files.length > bad) setTool('write')
+      if (files.length > bad) {
+        setTool('write')
+        onSound('photo')
+      }
       if (bad) setNotice(`${bad === 1 ? 'One picture' : `${bad} pictures`} could not be added. Try a JPG or PNG file.`)
     },
-    [current, onPages],
+    [current, onPages, onSound],
   )
 
   useEffect(() => {
@@ -399,9 +406,10 @@ export function App() {
         if (undoable) pickedUp.current = current.current.pages
         onPages((all) => placePhoto(all, id, patch), undoable, pickedUp.current)
       },
+      onDrop: () => onSound('photo'),
       onRemove: (id: string) => onPages((all) => all.map((p) => ({ ...p, photos: p.photos.filter((f) => f.id !== id) })), true),
     }),
-    [current, onPages, single, tool],
+    [current, onPages, onSound, single, tool],
   )
   const tools: SpreadTools = {
     tool,

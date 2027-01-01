@@ -10,6 +10,7 @@ export interface ThingActions {
   single: boolean
   /** `x` is measured across both pages. */
   onPhoto: (id: string, patch: Partial<Photo>, first: boolean) => void
+  onDrop: () => void
   onRemove: (id: string) => void
 }
 
@@ -75,6 +76,7 @@ export const Things = memo(function Things({ day, page, actions }: { day: Day; p
             selected={selected === photo.id}
             onSelect={() => setSelected(photo.id)}
             onChange={(patch, first) => actions?.onPhoto(photo.id, patch, first)}
+            onDrop={() => actions?.onDrop()}
             onRemove={() => actions?.onRemove(photo.id)}
           />
         )),
