@@ -1,5 +1,38 @@
-import { getStroke } from 'perfect-freehand'
+import { getStroke, getStrokePoints } from 'perfect-freehand'
 import type { Point, Stroke } from '../diary/types'
+
+export type Drawn = Pick<Stroke, 'points' | 'size' | 'pressed' | 'dash' | 'ruled'>
+
+/** The path of the hand without its small tremors. */
+export const smooth = ({ points, size, pressed }: Pick<Stroke, 'points' | 'size' | 'pressed'>): Point[] =>
+  getStrokePoints(points, { size, streamline: pressed ? 0.35 : 0.55 }).map(({ point: [x, y] }) => [x, y, 0.5])
+
+/** A line of even thickness, to be stroked. Broken lines fit a whole number of dashes. */
+export interface EvenLine {
+  d: string
+  gaps?: string
+}
+
+/** Shapes and broken lines. Null for plain handwriting, which `inkPath` inks instead. */
+export function evenLines({ points, size, pressed, dash, ruled }: Drawn): EvenLine[] | null {
+  if (!ruled && !dash) return null
+  const spots = ruled ? points : smooth({ points, size, pressed })
+  const parts: Point[][] = []
+  for (const p of spots) {
+    if (!parts.length || (ruled && !p[2])) parts.push([p])
+    else parts.at(-1)!.push(p)
+  }
+  return parts.map((part, i) => {
+    const d = `M${part.map(([x, y]) => `${x.toFixed(1)} ${y.toFixed(1)}`).join('L')}`
+    // The head of an arrow is too short to break up.
+    if (!dash || i) return { d }
+    const length = part.slice(1).reduce((sum, [x, y], k) => sum + Math.hypot(x - part[k][0], y - part[k][1]), 0)
+    // Round ends reach half a thickness into the gap on each side.
+    const [on, off] = dash === 'dotted' ? [0, size * 2 + 2] : [5 + size * 1.5, 5 + size * 2]
+    const fit = length / Math.max(1, Math.round(length / (on + off))) / (on + off)
+    return { d, gaps: `${(on * fit).toFixed(2)} ${(off * fit).toFixed(2)}` }
+  })
+}
 
 /** Turns pen points into an inked outline that is thicker where the pen pressed harder. */
 export function inkPath({ points, size, pressed }: Pick<Stroke, 'points' | 'size' | 'pressed'>, done = true) {

@@ -1,6 +1,8 @@
 import { Eraser, ImagePlus, MousePointer2, Pen, Type, Undo2, type LucideIcon } from 'lucide-react'
 import { useEffect, useRef, useState } from 'react'
-import type { HandKey, InkKey, Nib, Pen as PenChoice, Tool } from '../diary/types'
+import { InkLine } from '../book/InkLine'
+import { shapePoints, wavy } from '../book/shapes'
+import type { HandKey, InkKey, LineKind, Nib, Pen as PenChoice, Point, Shape, Tool } from '../diary/types'
 import { GlowRow, MarkButtons, type MarkProps } from './Emphasis'
 
 const TOOLS: { key: Tool; name: string; Icon: LucideIcon }[] = [
@@ -23,25 +25,51 @@ const HANDS: { key: HandKey; name: string }[] = [
   { key: 'flowing', name: 'Flowing cursive' },
   { key: 'looped', name: 'Looped' },
 ]
-const NIBS: { key: Nib; name: string }[] = [
-  { key: 'fine', name: 'Fine nib' },
-  { key: 'broad', name: 'Broad nib' },
+const LINES: { key: LineKind; name: string }[] = [
+  { key: 'solid', name: 'Solid line' },
+  { key: 'dashed', name: 'Dashed line' },
+  { key: 'dotted', name: 'Dotted line' },
+  { key: 'wavy', name: 'Wavy line' },
 ]
+const SHAPES: { key: Shape; name: string }[] = [
+  { key: 'free', name: 'Draw by hand' },
+  { key: 'line', name: 'Straight line' },
+  { key: 'arrow', name: 'Arrow' },
+  { key: 'box', name: 'Box' },
+  { key: 'circle', name: 'Circle' },
+  { key: 'triangle', name: 'Triangle' },
+  { key: 'star', name: 'Star' },
+  { key: 'heart', name: 'Heart' },
+]
+const THICKEST = 20
+const SCRIBBLE: Point[] = [[3, 15], [5, 8], [9, 5], [11, 9], [9, 16], [11, 18], [15, 12], [18, 7], [20, 9], [19, 15], [22, 16]].map(([x, y]) => [x, y, 0.5])
+
+/** A little drawing made with the real pen, so what you pick is what you get. */
+const Sample = ({ points, size, line = 'solid', width = 25 }: { points: Point[]; size: number; line?: LineKind; width?: number }) => (
+  <svg className="sample" width={width} height={24} viewBox={`0 0 ${width} 24`} aria-hidden="true">
+    <InkLine stroke={{ ink: 'ink', size, pressed: false, ruled: true, points: line === 'wavy' ? wavy(points, size) : points, ...(line === 'dashed' || line === 'dotted' ? { dash: line } : {}) }} />
+  </svg>
+)
+const ShapeIcon = ({ shape }: { shape: Shape }) => (
+  <Sample size={2} points={shape === 'free' ? SCRIBBLE : shape === 'line' || shape === 'arrow' ? shapePoints(shape, [4, 20], [21, 4], 1) : shapePoints(shape, [3, 3], [22, 21], 1)} />
+)
 
 interface Props {
   tool: Tool
   nib: Nib
+  shape: Shape
   pen: PenChoice
   canUndo: boolean
   onTool: (t: Tool) => void
-  onNib: (n: Nib) => void
+  onNib: (change: Partial<Nib>) => void
+  onShape: (s: Shape) => void
   onPen: (change: Partial<PenChoice>) => void
   marking: MarkProps
   onPhotos: (files: File[]) => void
   onUndo: () => void
 }
 
-export function Tray({ tool, nib, pen, canUndo, onTool, onNib, onPen, marking, onPhotos, onUndo }: Props) {
+export function Tray({ tool, nib, shape, pen, canUndo, onTool, onNib, onShape, onPen, marking, onPhotos, onUndo }: Props) {
   const file = useRef<HTMLInputElement>(null)
   const well = useRef<HTMLDivElement>(null)
   const [inksOpen, setInksOpen] = useState(false)
@@ -67,6 +95,13 @@ export function Tray({ tool, nib, pen, canUndo, onTool, onNib, onPen, marking, o
     }
   }, [inksOpen])
 
+  const pickTool = (key: Tool) => {
+    onTool(key)
+    // The pen comes with its choices laid out. Starting to draw puts them away.
+    setInksOpen(key === 'pen')
+  }
+  const wellName = tool === 'pen' ? 'Ink, lines and shapes' : 'Ink and handwriting'
+
   return (
     <div
       className="rail tools"
@@ -76,8 +111,8 @@ export function Tray({ tool, nib, pen, canUndo, onTool, onNib, onPen, marking, o
       onMouseDown={(e) => e.preventDefault()}
     >
       {TOOLS.map(({ key, name, Icon }) => (
-        <button key={key} aria-label={name} title={name} aria-pressed={tool === key} onClick={() => onTool(key)}>
-          <Icon aria-hidden="true" />
+        <button key={key} aria-label={name} title={name} aria-pressed={tool === key} onClick={() => pickTool(key)}>
+          {key === 'pen' && tool === 'pen' && shape !== 'free' ? <ShapeIcon shape={shape} /> : <Icon aria-hidden="true" />}
         </button>
       ))}
       <button aria-label="Add a photo" title="Add a photo" onClick={() => file.current?.click()}>
@@ -96,7 +131,7 @@ export function Tray({ tool, nib, pen, canUndo, onTool, onNib, onPen, marking, o
         }}
       />
       <div className="well" ref={well}>
-        <button aria-label="Ink and handwriting" title="Ink and handwriting" aria-expanded={inksOpen} onClick={() => setInksOpen((o) => !o)}>
+        <button aria-label={wellName} title={wellName} aria-expanded={inksOpen} onClick={() => setInksOpen((o) => !o)}>
           <span className={`drop ink-${pen.ink}`} />
         </button>
         {inksOpen ? (
@@ -109,13 +144,34 @@ export function Tray({ tool, nib, pen, canUndo, onTool, onNib, onPen, marking, o
               ))}
             </div>
             {tool === 'pen' ? (
-              <div className="pen-row" role="group" aria-label="Nib">
-                {NIBS.map((n) => (
-                  <button key={n.key} aria-label={n.name} title={n.name} aria-pressed={nib === n.key} onClick={() => onNib(n.key)}>
-                    <span className={`nib nib-${n.key}`} />
-                  </button>
-                ))}
-              </div>
+              <>
+                {/* The rail keeps the page's selection by refusing presses; a slider needs them to be dragged. */}
+                <label className="pen-row thickness" title="Thickness" onMouseDown={(e) => e.stopPropagation()}>
+                  <span className={`dot ink-${pen.ink}`} style={{ width: nib.size, height: nib.size, margin: `0 ${(THICKEST - nib.size) / 2}px` }} />
+                  <input
+                    type="range"
+                    aria-label="Thickness"
+                    min={1}
+                    max={THICKEST}
+                    value={nib.size}
+                    onChange={(e) => onNib({ size: Number(e.target.value) })}
+                  />
+                </label>
+                <div className="pen-row quarters" role="group" aria-label="Line">
+                  {LINES.map((l) => (
+                    <button key={l.key} aria-label={l.name} title={l.name} aria-pressed={nib.line === l.key} onClick={() => onNib({ line: l.key })}>
+                      <Sample size={2.5} line={l.key} width={46} points={[[3, 12, 0.5], [43, 12, 0.5]]} />
+                    </button>
+                  ))}
+                </div>
+                <div className="pen-row quarters" role="group" aria-label="Shape">
+                  {SHAPES.map((s) => (
+                    <button key={s.key} aria-label={s.name} title={s.name} aria-pressed={shape === s.key} onClick={() => onShape(s.key)}>
+                      <ShapeIcon shape={s.key} />
+                    </button>
+                  ))}
+                </div>
+              </>
             ) : (
               <>
                 <div className="pen-row" role="group" aria-label="Make words stand out">

@@ -1,7 +1,8 @@
-import { memo, useEffect, useId, useMemo, useState } from 'react'
+import { memo, useEffect, useId, useState } from 'react'
 import { acrossX } from '../diary/place'
 import { PAGE_W, type Day, type Photo, type Stroke } from '../diary/types'
-import { boundsOf, inkPath, RUBBER } from './ink'
+import { boundsOf, RUBBER } from './ink'
+import { InkLine } from './InkLine'
 import { PhotoPiece } from './PhotoPiece'
 
 export interface ThingActions {
@@ -32,10 +33,11 @@ const Rubbed = ({ id, stroke }: { id: string; stroke: Stroke }) => {
 
 const InkStroke = memo(({ stroke, shift }: { stroke: Stroke; shift: number }) => {
   const id = `rubbed-${useId().replace(/\W/g, '')}`
-  // Worked out again only when the line itself changes, not on every move of the eraser.
-  const { points, size, pressed } = stroke
-  const d = useMemo(() => inkPath({ points, size, pressed }), [points, size, pressed])
-  const line = <path className={`ink-${stroke.ink}`} d={d} transform={shift ? `translate(${shift})` : undefined} mask={stroke.rubs && `url(#${id})`} />
+  const line = (
+    <g transform={shift ? `translate(${shift})` : undefined} mask={stroke.rubs && `url(#${id})`}>
+      <InkLine stroke={stroke} />
+    </g>
+  )
   if (!stroke.rubs) return line
   return (
     <>

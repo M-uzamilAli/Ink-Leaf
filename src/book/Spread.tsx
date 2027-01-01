@@ -2,12 +2,14 @@ import { ChevronLeft, ChevronRight, Plus } from 'lucide-react'
 import { useRef, useState, type DragEvent, type MouseEvent, type PointerEvent } from 'react'
 import { newId } from '../diary/day'
 import { acrossX } from '../diary/place'
-import { PAGE_W, type Day, type InkKey, type Nib, type PageData, type Point, type Stroke, type Tool } from '../diary/types'
+import { PAGE_W, type Day, type InkKey, type Nib, type PageData, type Point, type Shape, type Stroke, type Tool } from '../diary/types'
 import { Cloth } from './Cloth'
 import type { Vec } from './fold'
 import { lettersOn } from './editing'
-import { inkPath, isGone, RUBBER, rubStroke } from './ink'
+import { isGone, RUBBER, rubStroke, smooth } from './ink'
+import { InkLine } from './InkLine'
 import { Page } from './Page'
+import { shapePoints, wavy } from './shapes'
 import { Things, type ThingActions } from './Things'
 import type { Direction, Turner } from './useTurn'
 import type { CaretRequest, WritingTools } from './Writing'
@@ -15,6 +17,7 @@ import type { CaretRequest, WritingTools } from './Writing'
 export interface SpreadTools {
   tool: Tool
   nib: Nib
+  shape: Shape
   ink: InkKey
   page: WritingTools
   caret: CaretRequest | null
@@ -39,8 +42,6 @@ interface Props {
   /** The ribbon lies here. */
   marked: boolean
 }
-
-const NIB_SIZE: Record<Nib, number> = { fine: 4, broad: 9 }
 
 // Once a stylus is seen, fingers and palms stop drawing.
 let stylusSeen = false
@@ -92,13 +93,30 @@ export function Spread({ day, page, single, tools, turner, hints, back, forward,
     const start = at(e)
     const owner = pageAt(start[0])
     const shift = acrossX(owner, 0)
+    const { size, line: kind } = tools.nib
+    // With a stylus you can jot while typing; that is always done by hand.
+    const shape = tool === 'pen' ? tools.shape : 'free'
     let line: Omit<Stroke, 'id'> = {
       ink: tools.ink,
-      size: NIB_SIZE[tools.nib],
+      size,
       pressed: stylus && e.pressure > 0 && e.pressure !== 0.5,
       points: [[start[0] - shift, start[1], e.pressure || 0.5]],
+      ...(kind === 'dashed' || kind === 'dotted' ? { dash: kind } : {}),
     }
-    const show = () => setLive({ ...line, points: line.points.map(([x, y, p]): Point => [x + shift, y, p]) })
+    /** What ends up on the paper: the hand's own path, or the shape it pulls out. */
+    const finished = (): Omit<Stroke, 'id'> => {
+      const { points } = line
+      if (shape !== 'free') {
+        const exact = shapePoints(shape, points[0], points.at(-1)!, size, even)
+        return { ...line, ruled: true, pressed: false, points: kind === 'wavy' ? wavy(exact, size) : exact }
+      }
+      return kind === 'wavy' ? { ...line, ruled: true, pressed: false, points: wavy(smooth(line), size) } : line
+    }
+    let even = e.shiftKey
+    const show = () => {
+      const now = finished()
+      setLive({ ...now, points: now.points.map(([x, y, p]): Point => [x + shift, y, p]) })
+    }
     show()
     track(
       e,
@@ -108,7 +126,8 @@ export function Spread({ day, page, single, tools, turner, hints, back, forward,
           const [x, y] = at(p)
           return [Math.round((x - shift) * 10) / 10, Math.round(y * 10) / 10, Math.round(p.pressure * 100) / 100]
         })
-        line = { ...line, points: [...line.points, ...added] }
+        even = ev.shiftKey
+        line = { ...line, points: shape === 'free' ? [...line.points, ...added] : [line.points[0], added.at(-1)!] }
         show()
       },
       () => {
@@ -116,7 +135,10 @@ export function Spread({ day, page, single, tools, turner, hints, back, forward,
         const still = line.points.every((p) => Math.hypot(p[0] - line.points[0][0], p[1] - line.points[0][1]) < 3)
         // In writing mode a stylus tap means "type here", not "leave a dot".
         if (still && tool === 'write') return root.current?.querySelector<HTMLElement>(`[data-page='${owner}'] .writing`)?.focus()
-        tools.onPages((all) => all.map((p, i) => (i === owner ? { ...p, strokes: [...p.strokes, { ...line, id: newId() }] } : p)), true)
+        const done = finished()
+        // A tap is too small to hold a shape.
+        if (!done.points.length || (still && shape !== 'free')) return
+        tools.onPages((all) => all.map((p, i) => (i === owner ? { ...p, strokes: [...p.strokes, { ...done, id: newId() }] } : p)), true)
       },
     )
   }
@@ -261,7 +283,7 @@ export function Spread({ day, page, single, tools, turner, hints, back, forward,
       <Things key={`things ${day.date} ${first >> 1}`} day={day} page={first} actions={tools.things} />
       {live ? (
         <svg className="ink" style={{ left: -origin }} viewBox="0 0 1080 660" aria-hidden="true">
-          <path className={`ink-${live.ink}`} d={inkPath(live, false)} />
+          <InkLine stroke={live} drawing />
         </svg>
       ) : null}
       {back ? (

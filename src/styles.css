@@ -313,16 +313,40 @@ footer {
   border-radius: 2px 50% 50% 50%;
   rotate: 45deg;
 }
-.nib {
-  width: 20px;
-  height: 3px;
-  background: var(--ink);
-  border-radius: 9px;
+.quarters {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
 }
-.nib-broad {
-  height: 8px;
+.rail .quarters button {
+  width: 100%;
+  height: 40px;
+  border-radius: 20px;
 }
-
+.thickness {
+  align-items: center;
+  gap: 8px;
+  height: 44px;
+  padding: 0 14px 0 10px;
+}
+.thickness input {
+  flex: 1;
+  min-width: 0;
+  height: 44px;
+  margin: 0;
+  accent-color: var(--ink);
+  cursor: pointer;
+}
+.thickness input:focus-visible {
+  outline: 3px solid var(--ribbon);
+  outline-offset: -8px;
+  border-radius: 12px;
+}
+/* As thick as the line will be. */
+.dot {
+  flex: none;
+  background: currentColor;
+  border-radius: 50%;
+}
 /* Inks: text, drawings and the tray share these */
 .ink-ink {
   color: var(--ink);
@@ -347,6 +371,14 @@ footer {
 .ink-umber {
   color: var(--umber);
   fill: var(--umber);
+}
+
+/* Shapes and broken lines are equally thick all along. */
+.even {
+  fill: none;
+  stroke: currentColor;
+  stroke-linecap: round;
+  stroke-linejoin: round;
 }
 
 /* Book */

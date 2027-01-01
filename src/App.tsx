@@ -19,7 +19,7 @@ import { blankPage, isBlankDay, isBlankPage, longDate, todayKey } from './diary/
 import { placePhoto } from './diary/place'
 import { marksOf, rewrite, styledOf, withStyled, type Styled } from './diary/styled'
 import { clearUnusedPhotos } from './diary/store'
-import type { Day, Glow, Mark, Marks, Nib, PageData, Pen, Photo, Tool } from './diary/types'
+import type { Day, Glow, Mark, Marks, PageData, Pen, Photo, Shape, Tool } from './diary/types'
 import { useDiary } from './diary/useDiary'
 
 const OPEN_MS = 1100
@@ -66,7 +66,7 @@ export function App() {
   const [cover, setCover] = useState<CoverState>('closed')
   const [failed, setFailed] = useState(false)
   const [tool, setTool] = useState<Tool>('write')
-  const [nib, setNib] = useState<Nib>('fine')
+  const [shape, setShape] = useState<Shape>('free')
   const [caret, setCaret] = useState<CaretRequest | null>(null)
   const [sheet, setSheet] = useState<'days' | 'settings' | null>(null)
   const [notice, setNotice] = useState('')
@@ -442,7 +442,8 @@ export function App() {
   )
   const tools: SpreadTools = {
     tool,
-    nib,
+    nib: prefs.nib,
+    shape,
     ink,
     page: pageTools,
     caret,
@@ -554,14 +555,16 @@ export function App() {
       <footer inert={!open}>
         <Tray
           tool={tool}
-          nib={nib}
+          nib={prefs.nib}
+          shape={shape}
           pen={prefs}
           canUndo={history.length > 0}
           onTool={(t) => {
             setTool(t)
             if (t === 'write') startWriting()
           }}
-          onNib={setNib}
+          onNib={(change) => setPrefs({ nib: { ...prefs.nib, ...change } })}
+          onShape={setShape}
           onPen={pickPen}
           marking={marking}
           onPhotos={(files) => void addPhotos(Math.min(Math.max(activePage.current, first), first + perView - 1), files)}

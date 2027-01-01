@@ -35,7 +35,15 @@ export interface Run extends Pen, Marks {
 export type CoverKey = 'rose' | 'persimmon'
 /** `read` is the plain arrow: nothing can be written or drawn by accident. */
 export type Tool = 'read' | 'write' | 'pen' | 'eraser'
-export type Nib = 'fine' | 'broad'
+/** How a drawn line runs. */
+export type LineKind = 'solid' | 'dashed' | 'dotted' | 'wavy'
+/** What the pen draws: whatever the hand does, or a shape pulled out from corner to corner. */
+export type Shape = 'free' | 'line' | 'arrow' | 'box' | 'circle' | 'triangle' | 'star' | 'heart'
+export interface Nib {
+  /** Thickness, in page units. */
+  size: number
+  line: LineKind
+}
 
 /** x and y are in page units, and may run past the edge onto the facing page. The third number is pen pressure, 0 to 1. */
 export type Point = [number, number, number]
@@ -47,6 +55,10 @@ export interface Stroke {
   /** True when the pen reported its own pressure. */
   pressed: boolean
   points: Point[]
+  /** Missing means an unbroken line. */
+  dash?: 'dashed' | 'dotted'
+  /** The points are exactly where the line goes, as in shapes, and it is equally thick all along. A point with no pressure starts a new part. */
+  ruled?: boolean
   /** Paths the eraser took over this line. */
   rubs?: [number, number][][]
 }
