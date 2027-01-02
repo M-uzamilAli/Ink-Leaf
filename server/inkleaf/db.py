@@ -21,7 +21,9 @@ def pick(client: AsyncMongoClient[Doc], s: Settings) -> Database:
 
 
 async def prepare(db: Database) -> None:
-    await db.users.create_index("username", unique=True)
+    await db.users.create_index("email", unique=True, partialFilterExpression={"email": {"$exists": True}})
+    # Those that never got a box hold nothing, and are cleared away.
+    await db.users.create_index("unfinished", expireAfterSeconds=0)
     # Holds everything the list shows, so listing never has to read the photos and recordings themselves.
     await db.things.create_index([("user", 1), ("id", 1), ("kind", 1), ("rev", 1), ("size", 1), ("about", 1)], name="list")
     # MongoDB clears old counters away by itself.

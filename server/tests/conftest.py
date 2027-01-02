@@ -2,6 +2,7 @@
 
 import base64
 import os
+import re
 import secrets
 import socketserver
 import threading
@@ -30,15 +31,21 @@ def way(proof: bytes) -> dict:
     }
 
 
-def sign_up(username: str, password: bytes = b"p" * 32, code: bytes = b"c" * 32) -> dict:
-    return {"username": username, "lock_id": "0f8fad5b-d9cb-469f-a165-70867728950e", "password": way(password), "code": way(code)}
+RIGHT, CODE, WRONG, NEW = b"p" * 32, b"c" * 32, b"w" * 32, b"n" * 32
+LOCK_ID = "0f8fad5b-d9cb-469f-a165-70867728950e"
+
+
+def code_in(letter: str) -> str:
+    found = re.search(r"code is ([A-Z0-9]{4}-[A-Z0-9]{4})", letter)
+    assert found
+    return found[1]
 
 
 class World:
     """The server, and any number of devices talking to it."""
 
-    def __init__(self, app, first: TestClient, db) -> None:
-        self.app, self.first, self.db, self.made = app, first, db, 1
+    def __init__(self, app, first: TestClient, db, post: "Post") -> None:
+        self.app, self.first, self.db, self.post, self.made = app, first, db, post, 1
 
     def device(self, address: str | None = None) -> TestClient:
         self.made += 1
@@ -47,9 +54,24 @@ class World:
         client.portal = self.first.portal
         return client
 
-    def member(self, username: str) -> TestClient:
+    def member(self) -> TestClient:
+        """Someone who just began: no address, no password."""
         client = self.device()
-        assert client.post("/api/register", json=sign_up(username)).status_code == 201
+        assert client.post("/api/start").status_code == 201
+        assert client.put("/api/me/box", json={"lock_id": LOCK_ID, "box": way(RIGHT)["box"]}).status_code == 200
+        return client
+
+    def reachable(self, email: str) -> TestClient:
+        """With a confirmed address, but no password."""
+        client = self.member()
+        assert client.post("/api/me/email", json={"email": email}).status_code == 202
+        assert client.post("/api/me/email/confirm", json={"code": code_in(self.post.to(email)[-1])}).json()["email"] == email
+        return client
+
+    def locked(self, email: str) -> TestClient:
+        """With an address and a password."""
+        client = self.reachable(email)
+        assert client.post("/api/me/password", json={"password": way(RIGHT), "code": way(CODE)}).status_code == 200
         return client
 
 
@@ -91,7 +113,6 @@ class _Counter(socketserver.StreamRequestHandler):
 
 @pytest.fixture
 def post(monkeypatch: pytest.MonkeyPatch) -> Iterator[Post]:
-    """Ask for this before `world`, which reads the settings when it starts."""
     with Post() as server:
         threading.Thread(target=server.serve_forever, daemon=True).start()
         for key, value in {"SMTP_HOST": "127.0.0.1", "SMTP_PORT": str(server.server_address[1]), "SMTP_SECURITY": "off", "MAIL_FROM": "Ink-Leaf <diary@diary.example>", "RECOVERY_KEY": "r" * 40}.items():
@@ -101,7 +122,7 @@ def post(monkeypatch: pytest.MonkeyPatch) -> Iterator[Post]:
 
 
 @pytest.fixture
-def world(monkeypatch: pytest.MonkeyPatch) -> Iterator[World]:
+def world(monkeypatch: pytest.MonkeyPatch, post: Post) -> Iterator[World]:
     name = f"inkleaf_test_{secrets.token_hex(6)}"
     for key, value in {"MONGO_URL": MONGO, "MONGO_DB": name, "JWT_SECRET": "t" * 40, "ORIGINS": ORIGIN, "QUOTA_MB": "1", "LOCAL": "false"}.items():
         monkeypatch.setenv(key, value)
@@ -116,7 +137,7 @@ def world(monkeypatch: pytest.MonkeyPatch) -> Iterator[World]:
         try:
             app = build()
             with TestClient(app, base_url=ORIGIN, client=("10.0.0.1", 1)) as first:
-                yield World(app, first, mongo[name])
+                yield World(app, first, mongo[name], post)
         finally:
             mongo.drop_database(name)
             settings.cache_clear()

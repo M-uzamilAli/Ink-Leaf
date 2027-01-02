@@ -15,7 +15,7 @@ def put(client, body: bytes, etag: str | None = None, url: str = URL, kind: str 
 
 
 def test_what_is_saved_comes_back_exactly_on_another_device(world: World):
-    one, body = world.member("amna"), secrets.token_bytes(300_000)
+    one, body = world.member(), secrets.token_bytes(300_000)
     etag = put(one, body, kind="photo").json()["etag"]
     back = one.get(URL)
     assert back.content == body and (back.headers["etag"], back.headers["x-kind"], back.headers["x-about"]) == (etag, "photo", ABOUT)
@@ -24,7 +24,7 @@ def test_what_is_saved_comes_back_exactly_on_another_device(world: World):
 
 
 def test_one_person_cannot_reach_what_is_someone_elses(world: World):
-    amna, bilal = world.member("amna"), world.member("bilal")
+    amna, bilal = world.member(), world.member()
     etag = put(amna, b"x" * 40).json()["etag"]
     assert bilal.get("/api/things").json() == [] and bilal.get(URL).status_code == 404
     assert put(bilal, b"y" * 40, etag).status_code == 412
@@ -36,7 +36,7 @@ def test_one_person_cannot_reach_what_is_someone_elses(world: World):
 
 
 def test_an_older_device_cannot_write_over_newer_writing(world: World):
-    one = world.member("amna")
+    one = world.member()
     first = put(one, b"1" * 40).json()["etag"]
     second = put(one, b"2" * 40, first).json()["etag"]
     assert first != second
@@ -49,7 +49,7 @@ def test_an_older_device_cannot_write_over_newer_writing(world: World):
 
 
 def test_sending_the_same_thing_twice_is_fine(world: World):
-    one = world.member("amna")
+    one = world.member()
     first = put(one, b"1" * 40).json()["etag"]
     assert put(one, b"1" * 40).json()["etag"] == first
     second = put(one, b"2" * 40, first).json()["etag"]
@@ -57,7 +57,7 @@ def test_sending_the_same_thing_twice_is_fine(world: World):
 
 
 def test_of_many_at_the_same_moment_only_one_wins(world: World):
-    one = world.member("amna")
+    one = world.member()
     first = put(one, b"0" * 40).json()["etag"]
     bodies = [bytes([65 + n]) * 40 for n in range(8)]
     with ThreadPoolExecutor(8) as pool:
@@ -67,7 +67,7 @@ def test_of_many_at_the_same_moment_only_one_wins(world: World):
 
 
 def test_it_must_say_what_it_last_saw(world: World):
-    one = world.member("amna")
+    one = world.member()
     plain = {"X-Kind": "day", "X-About": ABOUT}
     assert one.put(URL, content=b"x" * 40, headers=plain).status_code == 428
     assert one.put(URL, content=b"x" * 40, headers=plain | {"If-None-Match": '"abc"'}).status_code == 428
@@ -82,21 +82,21 @@ def test_it_must_say_what_it_last_saw(world: World):
     (b"x" * 40, {}, "/api/things/2027-01-02"),
 ])
 def test_what_does_not_look_sealed_is_refused(world: World, body: bytes, more: dict, url: str):
-    assert put(world.member("amna"), body, url=url, **more).status_code == 422
+    assert put(world.member(), body, url=url, **more).status_code == 422
 
 
 def test_there_is_only_so_much_room(world: World):
-    one, half = world.member("amna"), b"x" * 600_000
+    one, half = world.member(), b"x" * 600_000
     etag = put(one, half).json()["etag"]
     other = "/api/things/" + "cd" * 16
     assert put(one, half, url=other).status_code == 507
     # Writing the same thing again does not count twice.
     assert put(one, b"y" * 600_000, etag).status_code == 200
-    assert put(world.member("bilal"), half).status_code == 200
+    assert put(world.member(), half).status_code == 200
 
 
 def test_too_large_is_turned_away_whether_or_not_it_says_so(world: World):
-    one = world.member("amna")
+    one = world.member()
     big = b"x" * (15 * 1024 * 1024 + 1)
     assert put(one, big).status_code == 413
     assert put(one, (big[i : i + 1_000_000] for i in range(0, len(big), 1_000_000))).status_code == 413  # type: ignore[arg-type]
@@ -105,7 +105,7 @@ def test_too_large_is_turned_away_whether_or_not_it_says_so(world: World):
 
 
 def test_the_list_never_reads_the_photos_themselves(world: World):
-    one = world.member("amna")
+    one = world.member()
     put(one, b"x" * 1000)
     user = world.db.users.find_one({})["_id"]
     shown = {"_id": 0, "id": 1, "kind": 1, "rev": 1, "size": 1, "about": 1}
@@ -114,7 +114,7 @@ def test_the_list_never_reads_the_photos_themselves(world: World):
 
 
 def test_asking_too_often_is_slowed_down(world: World):
-    one = world.member("amna")
+    one = world.member()
     user = world.db.users.find_one({})["_id"]
     one.get("/api/things")
     world.db.tries.update_many({"_id": {"$regex": f"^things.{user}"}}, {"$set": {"n": 599}})
@@ -137,3 +137,9 @@ def test_it_says_so_when_the_storage_is_gone(world: World, monkeypatch: pytest.M
     monkeypatch.setattr(world.app.state, "db", Gone())
     said = world.first.get("/api/health")
     assert said.status_code == 503 and "secret" not in said.text
+
+
+def test_nothing_is_taken_before_the_secret_is_shut_away(world: World):
+    one = world.device()
+    one.post("/api/start")
+    assert put(one, b"x" * 40).status_code == 409 and one.get("/api/things").status_code == 409

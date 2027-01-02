@@ -8,7 +8,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 from pymongo.errors import PyMongoError
 
-from . import accounts, email_recovery, things
+from . import accounts, by_email, things
 from .db import Db, connect, pick, prepare
 from .guard import Guard
 from .settings import settings
@@ -58,7 +58,7 @@ def build() -> FastAPI:
         max_age=3600,
     )
     app.include_router(accounts.router, prefix="/api")
-    app.include_router(email_recovery.router, prefix="/api")
+    app.include_router(by_email.router, prefix="/api")
     app.include_router(things.router, prefix="/api")
 
     @app.get("/api/health")

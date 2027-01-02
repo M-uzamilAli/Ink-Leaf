@@ -13,6 +13,8 @@ class Settings(BaseSettings):
     mongo_db: str = "inkleaf"
     # Signs the login cookie. Anyone who has it can log in as anybody, though still not read a diary.
     jwt_secret: SecretStr
+    # The server's own way into every diary. Losing it locks out everyone who has no password, and ends recovery by email.
+    recovery_key: SecretStr
     # The address the diary is opened at, such as https://diary.example.com. Several are split by commas.
     origins: str
     # Only for trying it out on your own computer: the cookie then works without HTTPS, and /api/docs is shown.
@@ -22,7 +24,7 @@ class Settings(BaseSettings):
     # How much one person may store.
     quota_mb: int = Field(500, ge=1)
 
-    # For getting back in by email. Without a host that way in is simply not offered.
+    # For codes by email. Without a host nobody can confirm an address, and so nobody can set a password.
     smtp_host: str = ""
     smtp_port: int = 587
     smtp_user: str = ""
@@ -30,10 +32,8 @@ class Settings(BaseSettings):
     # `starttls` goes with port 587, `tls` with port 465. `off` is only for trying it out.
     smtp_security: Literal["starttls", "tls", "off"] = "starttls"
     mail_from: str = ""
-    # Opens the boxes of those who chose the email way in. Losing it breaks that way in for all of them.
-    recovery_key: SecretStr = SecretStr("")
 
-    @field_validator("jwt_secret")
+    @field_validator("jwt_secret", "recovery_key")
     @classmethod
     def long_enough(cls, secret: SecretStr) -> SecretStr:
         if len(secret.get_secret_value()) < 32:
@@ -41,12 +41,12 @@ class Settings(BaseSettings):
         return secret
 
     @model_validator(mode="after")
-    def mail_complete(self) -> Self:
+    def fits_together(self) -> Self:
+        if self.recovery_key == self.jwt_secret:
+            raise ValueError("RECOVERY_KEY must be a secret of its own, not the same as JWT_SECRET")
         if self.smtp_host:
             if "@" not in self.mail_from:
                 raise ValueError("MAIL_FROM is needed to send email")
-            if len(self.recovery_key.get_secret_value()) < 32 or self.recovery_key == self.jwt_secret:
-                raise ValueError("RECOVERY_KEY must be at least 32 characters and a secret of its own, make one with: openssl rand -hex 32")
             if self.smtp_security == "off" and self.smtp_user:
                 raise ValueError("SMTP_SECURITY=off would send the email password readably")
         return self

@@ -20,7 +20,8 @@ def cookie_name(s: Settings) -> str:
 
 def sign_in(response: Response, user: Doc, s: Settings) -> None:
     now = datetime.now(UTC)
-    age = timedelta(days=s.session_days)
+    # Without an address the cookie is the only way back in, so it lasts as long as browsers allow.
+    age = timedelta(days=s.session_days if "email" in user else 400)
     note = {"sub": str(user["_id"]), "ver": user["session"], "iat": now, "exp": now + age}
     token = jwt.encode(note, s.jwt_secret.get_secret_value(), algorithm="HS256")
     response.set_cookie(

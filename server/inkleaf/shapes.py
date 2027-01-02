@@ -33,7 +33,9 @@ Iv = Annotated[bytes, _from, _sized(12, 12)]
 SealedSecret = Annotated[bytes, _from, _sized(48, 48)]
 Proof = Annotated[bytes, _from, _sized(32, 32)]
 Rounds = Annotated[int, Field(ge=600_000, le=5_000_000)]
-Username = Annotated[str, BeforeValidator(lambda v: v.strip().lower() if isinstance(v, str) else v), Field(pattern=r"^[a-z0-9][a-z0-9._-]{2,29}$")]
+# Plain addresses only. Nothing in here can start a new line in the letter.
+Email = Annotated[str, BeforeValidator(lambda v: v.strip().lower() if isinstance(v, str) else v), Field(max_length=254, pattern=r"^[a-z0-9.!#$%&'*+/=?^_`{|}~-]{1,64}@[a-z0-9-]+(\.[a-z0-9-]+)+$")]
+Code = Annotated[str, BeforeValidator(lambda v: re.sub(r"[\s-]", "", v).upper() if isinstance(v, str) else v), Field(pattern=r"^[A-Z0-9]{8}$")]
 LockId = Annotated[str, Field(pattern=r"^[0-9a-f-]{36}$")]
 
 
@@ -72,20 +74,14 @@ class Way(Shape):
         return self
 
 
-class Register(Shape):
-    username: Username
+class FirstBox(Shape):
     lock_id: LockId
+    box: Box
+
+
+class FirstPassword(Shape):
     password: Way
     code: Way
-
-
-class AskSalt(Shape):
-    username: Username
-
-
-class SignIn(Shape):
-    username: Username
-    proof: Proof
 
 
 class NewPassword(Shape):
@@ -98,37 +94,33 @@ class NewCode(Shape):
     code: Way
 
 
-class Recover(Shape):
-    username: Username
-    proof: Proof
-    password: Way
-
-
 class Sure(Shape):
-    proof: Proof
+    """The proof is needed once there is a password."""
+
+    proof: Proof | None = None
 
 
-def to_text(data: bytes) -> str:
-    return base64.b64encode(data).decode()
-
-
-# Plain addresses only. Nothing in here can start a new line in the letter.
-Email = Annotated[str, BeforeValidator(lambda v: v.strip() if isinstance(v, str) else v), Field(max_length=254, pattern=r"^[A-Za-z0-9.!#$%&'*+/=?^_`{|}~-]{1,64}@[A-Za-z0-9-]+(\.[A-Za-z0-9-]+)+$")]
-Code = Annotated[str, BeforeValidator(lambda v: re.sub(r"[\s-]", "", v).upper() if isinstance(v, str) else v), Field(pattern=r"^[A-Z0-9]{8}$")]
-
-
-class NewEmail(Shape):
-    proof: Proof
+class NewEmail(Sure):
     email: Email
 
 
 class ConfirmEmail(Shape):
     code: Code
-    box: Box
 
 
-class EmailCode(Shape):
-    username: Username
+class Address(Shape):
+    email: Email
+
+
+class SignIn(Address):
+    proof: Proof
+
+
+class Recover(SignIn):
+    password: Way
+
+
+class EmailCode(Address):
     code: Code
 
 
@@ -136,10 +128,8 @@ class FinishRecovery(EmailCode):
     password: Way
 
 
-class RecoveryKey(BaseModel):
-    """What the app shuts the diary's secret away with, for the email way in."""
-
-    key: str
+def to_text(data: bytes) -> str:
+    return base64.b64encode(data).decode()
 
 
 class Salted(BaseModel):
@@ -157,19 +147,21 @@ class BoxBack(BaseModel):
 class Lock(BaseModel):
     """What another device needs to open the diary with the same password."""
 
-    id: str
     password: BoxBack
     code: BoxBack
 
 
-class Account(BaseModel):
-    username: str
-    # Set when a code sent there can open the diary.
-    email: str | None
-    lock: Lock
+class ServerBox(BaseModel):
+    """The server's way in. There is no box yet just after the start."""
 
-
-class Opened(BaseModel):
-    lock_id: str
-    box: BoxBack
     key: str
+    box: BoxBack | None
+
+
+class Account(BaseModel):
+    email: str | None
+    lock_id: str | None
+    # Set once there is a password.
+    lock: Lock | None
+    # Set while there is none, and after a code by email.
+    server: ServerBox | None

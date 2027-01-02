@@ -35,6 +35,8 @@ Name = Annotated[str, Path(pattern=r"^[0-9a-f]{32}$")]
 
 async def _busy(user: User, db: Db) -> Doc:
     await allow(db, f"things|{user['_id']}", 600, MINUTE)
+    if "box" not in user:
+        raise HTTPException(409, "Shut the diary's secret away first, or nobody could open this again.")
     return user
 
 
