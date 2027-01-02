@@ -18,13 +18,15 @@ Everything in a diary is sealed with one random **secret**, made in the app. It 
 flowchart LR
   a[Just begun<br/>the browser's cookie is enough] -- confirm an email address --> b[Reachable<br/>a code by email opens it on any device]
   b -- choose a password --> c[Locked<br/>needs the password]
-  c -- forgot it: a code by email --> c
+  c -- forgot it: a code by email opens it, then change the password --> c
   c -- take the password off --> b
 ```
 
 1. **Just begun.** Nothing is asked. The server lends the app a key, the app shuts the secret away with it, and the diary is sealed from the first word. Until there is an address, **clearing the browser's data means losing the way in**.
 2. **Reachable.** One address belongs to one diary.
 3. **Locked.** Only possible with a confirmed address, so a forgotten password never means a lost diary. The app puts the same secret in a second box that the password opens. From then on the server hands out its own key only to someone with a code from that address, no longer to anyone with the cookie.
+
+**Forgot the password?** A code by email opens the diary straight away. For an hour after that the password can be changed without the old one, or left as it is.
 
 **A new password does not touch the diary.** It only means a new box around the same secret, so nothing has to be sealed again, however large the diary is, and nothing can get stuck halfway.
 
@@ -34,10 +36,9 @@ flowchart LR
 | --- | --- | --- |
 | The server's | a key made from `RECOVERY_KEY` | at the beginning, and always there |
 | Password | what you remember | with the password |
-| Recovery code | what you wrote on paper, for when the address is lost too | with the password |
 
 - **Someone who steals the database or a backup** cannot open anything. `RECOVERY_KEY` is in the settings, not in MongoDB.
-- **Someone who can read your email** can get in, as with most websites. After a password was replaced by email, a letter says so.
+- **Someone who can read your email** can get in, as with most websites. After a password was changed that way, a letter says so.
 - **Whoever runs the server** has both the database and the key, and could open any diary. That is the price of nobody ever losing theirs. Do not promise people otherwise.
 
 The password itself never reaches the server. It is used twice, each time with a different salt. One result opens the box and stays in the app. The other is the **proof** that is sent to log in, and it opens nothing.
@@ -49,13 +50,10 @@ The password itself never reaches the server. It is used twice, each time with a
 | `POST /api/start`, then `PUT /api/me/box` | Begin a diary |
 | `GET /api/me` | How things stand, and the boxes. Also makes the login last longer |
 | `POST /api/me/email`, `/me/email/confirm` | Give an address, or another one |
-| `POST /api/me/password` | The first password |
-| `PUT /api/me/password`, `PUT /api/me/code` | New password, new recovery code |
+| `PUT /api/me/password` | The first password, or another one |
 | `POST /api/me/password/delete` | Take the password off |
 | `POST /api/login/salt`, `/login` | Log in with the password |
-| `POST /api/email`, `/email/open` | Get in with a code by email |
-| `POST /api/email/finish` | With a password: choose a new one |
-| `POST /api/recover/salt`, `/recover/open`, `/recover` | New password with the code on paper |
+| `POST /api/email`, `/email/open` | Get in with a code by email, with or without a password |
 | `POST /api/logout`, `POST /api/logout/everywhere` | Log out |
 | `POST /api/me/delete` | Delete the account and its diary |
 | `GET /api/things` | List of everything, without what is in it |
@@ -70,7 +68,7 @@ A thing is sent as raw bytes: 12 bytes of `iv`, then the sealed data. `X-Kind` i
 
 | What | How often |
 | --- | --- |
-| Logging in or recovering, from one address | 20 in 15 minutes |
+| Logging in, with a password or a code, from one address | 20 in 15 minutes |
 | Guesses at one account, from anywhere | 30 an hour, cleared by a right one |
 | Letters | 5 an hour to one address, 10 from one place |
 | Tries at one emailed code | 10 |

@@ -1,7 +1,8 @@
-"""Codes by email: to confirm an address, to get in without a password, and to replace a forgotten one."""
+"""Codes by email: to confirm an address, and to get in without the password."""
 
 import hmac
 import secrets
+import time
 from datetime import UTC, datetime, timedelta
 
 from fastapi import APIRouter, BackgroundTasks, HTTPException, Request, Response
@@ -9,14 +10,14 @@ from fastapi.concurrency import run_in_threadpool
 from pymongo import ReturnDocument
 from pymongo.errors import DuplicateKeyError
 
-from .accounts import NO, account, change, from_here, owner, way_in
+from .accounts import account, change, from_here, owner
 from .db import Database, Db, Doc
 from .limits import HOUR, address, allow
 from .mail import NotSent, needs_mail, send
 from .server_key import made_from
-from .session import Conf, User, sign_in
+from .session import BY_CODE, Conf, User, sign_in
 from .settings import Settings
-from .shapes import Account, Address, ConfirmEmail, EmailCode, FinishRecovery, NewEmail
+from .shapes import Account, Address, ConfirmEmail, EmailCode, NewEmail
 
 router = APIRouter()
 
@@ -101,34 +102,10 @@ async def ask_for_code(ask: Address, request: Request, later: BackgroundTasks, d
 
 @router.post("/email/open")
 async def open_with_code(who: EmailCode, request: Request, response: Response, db: Db, s: Conf) -> Account:
-    """Without a password this is all it takes. With one, the app gets the server's box, and must choose a new password."""
+    """The code is all it takes, with or without a password. The app gets the server's box, and can then set a new password."""
     needs_mail(s)
     await from_here(request, db)
     user = await _claim(db, s, {"email": who.email}, "reset", who.code)
-    if "logins" not in user:
-        user = await change(db, user, {"reset.mark": user["reset"]["mark"], "logins": NO}, {})
-        sign_in(response, user, s)
+    user = await change(db, user, {"reset.mark": user["reset"]["mark"]}, {})
+    sign_in(response, user, s, code_until=time.time() + BY_CODE)
     return account(s, user, with_key=True)
-
-
-@router.post("/email/finish")
-async def finish_with_code(new: FinishRecovery, request: Request, response: Response, later: BackgroundTasks, db: Db, s: Conf) -> Account:
-    """The same secret, now behind the new password. The code is used up, and every other device is logged out."""
-    needs_mail(s)
-    await from_here(request, db)
-    user = await _claim(db, s, {"email": new.email, "logins": {"$exists": True}}, "reset", new.code)
-    user = await change(db, user, {"reset.mark": user["reset"]["mark"]}, way_in("password", new.password), sign_others_out=True)
-    sign_in(response, user, s)
-    later.add_task(_tell, s, user["email"])
-    return account(s, user)
-
-
-def _tell(s: Settings, to: str) -> None:
-    text = (
-        "The password of your diary was just changed with a code sent to this address, and every other device was logged out."
-        "\n\nIf this was not you, someone can read your email. Secure your email first, then do the same again yourself.\n"
-    )
-    try:
-        send(s, to, "Your Ink-Leaf password was changed", text)
-    except NotSent:
-        pass

@@ -44,7 +44,7 @@ class Shape(BaseModel):
 
 
 class Box(Shape):
-    """The diary's secret, shut away behind a password or a code. Only the app can open it."""
+    """The diary's secret, shut away behind a password or the server's key. Only the app opens it."""
 
     salt: Salt
     rounds: Rounds
@@ -53,7 +53,7 @@ class Box(Shape):
 
 
 class Login(Shape):
-    """Shows that someone knows the password or the code, without saying what it is."""
+    """Shows that someone knows the password, without saying what it is."""
 
     salt: Salt
     rounds: Rounds
@@ -61,7 +61,7 @@ class Login(Shape):
 
 
 class Way(Shape):
-    """One way in: the login for the server, and the box for the app."""
+    """A password: the login for the server, and the box for the app."""
 
     login: Login
     box: Box
@@ -79,25 +79,14 @@ class FirstBox(Shape):
     box: Box
 
 
-class FirstPassword(Shape):
-    password: Way
-    code: Way
-
-
-class NewPassword(Shape):
-    proof: Proof
-    password: Way
-
-
-class NewCode(Shape):
-    proof: Proof
-    code: Way
-
-
 class Sure(Shape):
-    """The proof is needed once there is a password."""
+    """The proof is needed once there is a password, except just after coming in with a code by email."""
 
     proof: Proof | None = None
+
+
+class SetPassword(Sure):
+    password: Way
 
 
 class NewEmail(Sure):
@@ -116,16 +105,8 @@ class SignIn(Address):
     proof: Proof
 
 
-class Recover(SignIn):
-    password: Way
-
-
 class EmailCode(Address):
     code: Code
-
-
-class FinishRecovery(EmailCode):
-    password: Way
 
 
 def to_text(data: bytes) -> str:
@@ -144,13 +125,6 @@ class BoxBack(BaseModel):
     data: str
 
 
-class Lock(BaseModel):
-    """What another device needs to open the diary with the same password."""
-
-    password: BoxBack
-    code: BoxBack
-
-
 class ServerBox(BaseModel):
     """The server's way in. There is no box yet just after the start."""
 
@@ -161,7 +135,7 @@ class ServerBox(BaseModel):
 class Account(BaseModel):
     email: str | None
     lock_id: str | None
-    # Set once there is a password.
-    lock: Lock | None
+    # The box the password opens, once there is one.
+    password: BoxBack | None
     # Set while there is none, and after a code by email.
     server: ServerBox | None

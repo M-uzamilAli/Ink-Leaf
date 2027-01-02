@@ -45,3 +45,15 @@ def send(s: Settings, to: str, subject: str, text: str) -> None:
         # Only the kind of problem is written down, because the rest can contain the address.
         log.error("Email not sent: %s", type(problem).__name__)
         raise NotSent from None
+
+
+def tell_changed(s: Settings, to: str) -> None:
+    text = (
+        "The password of your diary was just changed by someone who came in with a code sent to this address."
+        " Every other device was logged out.\n\nIf this was not you, someone can read your email."
+        " Secure your email first, then do the same again yourself.\n"
+    )
+    try:
+        send(s, to, "Your Ink-Leaf password was changed", text)
+    except NotSent:
+        pass

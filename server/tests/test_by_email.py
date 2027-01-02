@@ -1,7 +1,9 @@
+import time
 from datetime import UTC, datetime, timedelta
+from types import SimpleNamespace
 
 import pytest
-from conftest import CODE, NEW, ORIGIN, RIGHT, WRONG, Post, World, b64, code_in, way
+from conftest import NEW, ORIGIN, RIGHT, WRONG, Post, World, b64, code_in, way
 from test_accounts import AMNA, BILAL, login
 
 
@@ -30,20 +32,35 @@ def test_without_a_password_a_code_by_email_opens_the_diary_elsewhere(world: Wor
     assert enter(world, code).status_code == 401
 
 
-def test_a_forgotten_password_is_replaced_with_a_code_by_email(world: World):
+def test_a_forgotten_password_one_code_and_you_are_in(world: World):
     one = world.reachable(AMNA)
     server = one.get("/api/me").json()["server"]
-    one.post("/api/me/password", json={"password": way(RIGHT), "code": way(CODE)})
+    one.put("/api/me/password", json={"password": way(RIGHT)})
     device, code = world.device(), asked(world)
-    # It gets the box that was there from the beginning, but is not logged in until there is a new password.
-    assert enter(world, code, device=device).json()["server"] == server and device.get("/api/me").status_code == 401
-    before, new = one.get("/api/me").json()["lock"], way(NEW)
-    done = device.post("/api/email/finish", json={"email": AMNA, "code": code, "password": new}).json()
-    assert done["lock"] == {**before, "password": new["box"]} and done["server"] is None
+    # The code gets the box that was there from the beginning, and logs in straight away.
+    assert enter(world, code, device=device).json()["server"] == server and device.get("/api/me").status_code == 200
+    assert enter(world, code).status_code == 401
+    # Nothing else changed: the old password still works, and nobody was logged out.
+    assert one.get("/api/me").status_code == 200 and login(world.device()).status_code == 200
+    # From there the password can be changed without the old one.
+    new, letters = way(NEW), len(world.post.letters)
+    assert device.put("/api/me/password", json={"password": new}).json()["password"] == new["box"]
     assert device.get("/api/me").status_code == 200 and one.get("/api/me").status_code == 401
     assert login(world.device(), proof=NEW).status_code == 200 and login(world.device()).status_code == 401
-    assert "was just changed" in world.post.to(AMNA)[-1] and enter(world, code).status_code == 401
-    assert enter(world, asked(world)).json()["server"] == server
+    assert len(world.post.letters) == letters + 1 and "was just changed" in world.post.to(AMNA)[-1]
+    # Only once. After that it takes the password again.
+    assert device.put("/api/me/password", json={"password": way(WRONG)}).status_code == 401
+
+
+def test_coming_in_with_a_code_counts_for_an_hour_and_is_not_drawn_out(world: World, monkeypatch: pytest.MonkeyPatch):
+    world.locked(AMNA)
+    device, now = world.device(), time.time()
+    enter(world, asked(world), device=device)
+    monkeypatch.setattr("inkleaf.session.time", SimpleNamespace(time=lambda: now + 3500))
+    assert device.get("/api/me").status_code == 200
+    monkeypatch.setattr("inkleaf.session.time", SimpleNamespace(time=lambda: now + 3700))
+    assert device.get("/api/me").status_code == 200
+    assert device.put("/api/me/password", json={"password": way(NEW)}).status_code == 401
 
 
 def test_an_address_counts_only_once_it_is_confirmed(world: World):

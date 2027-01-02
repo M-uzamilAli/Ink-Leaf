@@ -31,7 +31,7 @@ def way(proof: bytes) -> dict:
     }
 
 
-RIGHT, CODE, WRONG, NEW = b"p" * 32, b"c" * 32, b"w" * 32, b"n" * 32
+RIGHT, WRONG, NEW = b"p" * 32, b"w" * 32, b"n" * 32
 LOCK_ID = "0f8fad5b-d9cb-469f-a165-70867728950e"
 
 
@@ -71,7 +71,7 @@ class World:
     def locked(self, email: str) -> TestClient:
         """With an address and a password."""
         client = self.reachable(email)
-        assert client.post("/api/me/password", json={"password": way(RIGHT), "code": way(CODE)}).status_code == 200
+        assert client.put("/api/me/password", json={"password": way(RIGHT)}).status_code == 200
         return client
 
 

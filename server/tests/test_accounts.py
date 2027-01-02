@@ -1,6 +1,6 @@
 import jwt
 import pytest
-from conftest import CODE, LOCK_ID, NEW, ORIGIN, RIGHT, WRONG, World, b64, way
+from conftest import LOCK_ID, NEW, ORIGIN, RIGHT, WRONG, World, b64, way
 
 AMNA, BILAL = "amna@mail.example", "bilal@mail.example"
 
@@ -12,10 +12,10 @@ def login(client, email=AMNA, proof=RIGHT):
 def test_a_diary_begins_without_a_password_and_is_sealed_all_the_same(world: World):
     one = world.device()
     begun = one.post("/api/start").json()
-    assert begun["server"]["box"] is None and begun["email"] is None and begun["lock"] is None
+    assert begun["server"]["box"] is None and begun["email"] is None and begun["password"] is None
     box = way(RIGHT)["box"]
     made = one.put("/api/me/box", json={"lock_id": LOCK_ID, "box": box}).json()
-    assert made == {"email": None, "lock_id": LOCK_ID, "lock": None, "server": {"key": begun["server"]["key"], "box": box}}
+    assert made == {"email": None, "lock_id": LOCK_ID, "password": None, "server": {"key": begun["server"]["key"], "box": box}}
     # The same browser gets the same key and box every time. Another one gets nothing.
     assert one.get("/api/me").json() == made
     assert world.device().get("/api/me").status_code == 401
@@ -26,25 +26,25 @@ def test_a_diary_begins_without_a_password_and_is_sealed_all_the_same(world: Wor
 
 
 def test_no_password_without_a_confirmed_address(world: World):
-    one, new = world.member(), {"password": way(RIGHT), "code": way(CODE)}
-    assert one.post("/api/me/password", json=new).status_code == 403
+    one, new = world.member(), {"password": way(RIGHT)}
+    assert one.put("/api/me/password", json=new).status_code == 403
     one.post("/api/me/email", json={"email": AMNA})
-    assert one.post("/api/me/password", json=new).status_code == 403
-    assert one.put("/api/me/password", json={"proof": b64(RIGHT), "password": way(NEW)}).status_code == 409
-    assert one.get("/api/me").json()["lock"] is None and "logins" not in world.db.users.find_one({})
+    assert one.put("/api/me/password", json=new).status_code == 403
+    assert one.get("/api/me").json()["password"] is None and "login" not in world.db.users.find_one({})
 
 
 def test_with_a_password_the_server_keeps_its_key_to_itself(world: World):
     one, two = world.reachable(AMNA), world.device()
     before = one.get("/api/me").json()
     two.cookies = one.cookies
-    new = {"password": way(RIGHT), "code": way(CODE)}
-    after = one.post("/api/me/password", json=new).json()
-    assert after == {"email": AMNA, "lock_id": LOCK_ID, "lock": {"password": new["password"]["box"], "code": new["code"]["box"]}, "server": None}
+    new = {"password": way(RIGHT)}
+    after = one.put("/api/me/password", json=new).json()
+    assert after == {"email": AMNA, "lock_id": LOCK_ID, "password": new["password"]["box"], "server": None}
     assert before["server"]["key"] not in one.get("/api/me").text
     # Cookies from before the password are worth nothing.
     assert two.get("/api/me").status_code == 401
-    assert one.post("/api/me/password", json=new).status_code == 409
+    # And the cookie alone cannot replace it.
+    assert one.put("/api/me/password", json=new).status_code == 401
     assert login(world.device()).json() == after
 
 
@@ -53,7 +53,7 @@ def test_taking_the_password_off_again(world: World):
     for wrong in ({}, {"proof": b64(WRONG)}):
         assert one.post("/api/me/password/delete", json=wrong).status_code == 401
     off = one.post("/api/me/password/delete", json={"proof": b64(RIGHT)}).json()
-    assert off["lock"] is None and off["server"]["box"] and off["email"] == AMNA
+    assert off["password"] is None and off["server"]["box"] and off["email"] == AMNA
     assert login(world.device()).status_code == 401
 
 
@@ -69,8 +69,7 @@ def test_the_database_alone_holds_nothing_that_opens_a_diary(world: World):
     world.locked(BILAL)
     kept = list(world.db.users.find({}))
     assert key not in str(kept)
-    marks = kept[1]["logins"]
-    assert RIGHT not in marks["password"].values() and CODE not in marks["code"].values()
+    assert RIGHT not in kept[1]["login"].values()
 
 
 def test_unknown_addresses_look_just_like_known_ones(world: World):
@@ -80,7 +79,6 @@ def test_unknown_addresses_look_just_like_known_ones(world: World):
     for email in ("nobody@mail.example", BILAL):
         a, b = (device.post("/api/login/salt", json={"email": email}).json() for _ in range(2))
         assert a == b and a["rounds"] == 600_000 and len(a["salt"]) == 24
-        assert device.post("/api/recover/salt", json={"email": email}).json() != a
     said = [login(device, email, WRONG) for email in (AMNA, BILAL, "nobody@mail.example")]
     assert {(r.status_code, r.text) for r in said} == {(401, '{"detail":"That does not match."}')}
 
@@ -101,27 +99,12 @@ def test_a_forged_cookie_is_refused(world: World, how: str):
 def test_changing_the_password_signs_every_other_device_out(world: World):
     one, two = world.locked(AMNA), world.device()
     login(two)
-    before, new = one.get("/api/me").json()["lock"], way(NEW)
+    before, new = one.get("/api/me").json(), way(NEW)
     assert one.put("/api/me/password", json={"proof": b64(WRONG), "password": new}).status_code == 401
-    after = one.put("/api/me/password", json={"proof": b64(RIGHT), "password": new}).json()["lock"]
+    after = one.put("/api/me/password", json={"proof": b64(RIGHT), "password": new}).json()
     assert after == {**before, "password": new["box"]}
     assert one.get("/api/me").status_code == 200 and two.get("/api/me").status_code == 401
     assert login(two).status_code == 401 and login(two, proof=NEW).status_code == 200
-
-
-def test_the_code_on_paper_still_gets_back_in(world: World):
-    old = world.locked(AMNA)
-    lock, device, who = old.get("/api/me").json()["lock"], world.device(), {"email": AMNA, "proof": b64(CODE)}
-    assert device.post("/api/recover/open", json=who | {"proof": b64(RIGHT)}).status_code == 401
-    opened = device.post("/api/recover/open", json=who).json()
-    assert opened["lock"] == lock and opened["server"] is None and device.get("/api/me").status_code == 401
-    new = way(NEW)
-    assert device.post("/api/recover", json=who | {"password": new}).json()["lock"]["password"] == new["box"]
-    assert device.get("/api/me").status_code == 200 and old.get("/api/me").status_code == 401
-    # And it can be replaced.
-    other = way(WRONG)
-    assert device.put("/api/me/code", json={"proof": b64(NEW), "code": other}).json()["lock"]["code"] == other["box"]
-    assert world.device().post("/api/recover/open", json=who).status_code == 401
 
 
 def test_logging_out_here_and_everywhere(world: World):
@@ -191,7 +174,7 @@ def test_a_wrong_shape_is_refused_without_repeating_what_was_sent(world: World):
         {"login": {**good["login"], "proof": "my real password"}, "box": good["box"]},
         {"login": {**good["login"], "salt": good["box"]["salt"]}, "box": good["box"]},
     ):
-        said = one.post("/api/me/password", json={"password": wrong, "code": way(CODE)})
+        said = one.put("/api/me/password", json={"password": wrong})
         assert said.status_code == 422 and "my real password" not in said.text
     assert one.post("/api/login/salt", json={"email": {"$ne": None}}).status_code == 422
 
