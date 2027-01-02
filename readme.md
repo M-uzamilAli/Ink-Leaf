@@ -52,6 +52,10 @@ Then open http://localhost:5180. Always use the same address, because a diary be
 
 `npm test` runs the tests. `npm run build` makes the version you can install as an app, and `npm run preview` opens it. Built and tested with Node 24.
 
+## Server
+
+There is a small server in `server`, for keeping the diary on a machine of your own and opening it from any device. It only ever gets sealed writing. **The app does not use it yet.** See [its own readme](server/readme.md).
+
 ## How it fits together
 
 ```mermaid
