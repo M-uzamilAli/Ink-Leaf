@@ -3,8 +3,12 @@
 import base64
 import os
 import secrets
+import socketserver
+import threading
 import time
 from collections.abc import Iterator
+from email import message_from_bytes
+from email.message import Message
 from types import SimpleNamespace
 
 import pytest
@@ -47,6 +51,53 @@ class World:
         client = self.device()
         assert client.post("/api/register", json=sign_up(username)).status_code == 201
         return client
+
+
+class Post(socketserver.ThreadingTCPServer):
+    """A small mail service that keeps every letter it is given."""
+
+    daemon_threads = True
+
+    def __init__(self) -> None:
+        self.letters: list[Message] = []
+        self.heard: list[str] = []
+        self.working = True
+        super().__init__(("127.0.0.1", 0), _Counter)
+
+    def to(self, address: str) -> list[str]:
+        return [str(m.get_payload()) for m in self.letters if m["To"] == address]
+
+
+class _Counter(socketserver.StreamRequestHandler):
+    def handle(self) -> None:
+        post: Post = self.server  # type: ignore[assignment]
+        self.wfile.write(b"220 hello\r\n")
+        while line := self.rfile.readline().decode().strip():
+            post.heard.append(line)
+            word = line.split()[0].upper()
+            if word == "DATA":
+                self.wfile.write(b"354 go on\r\n")
+                letter = b""
+                while (part := self.rfile.readline()) != b".\r\n":
+                    letter += part
+                post.letters.append(message_from_bytes(letter))
+            elif word == "RCPT" and not post.working:
+                self.wfile.write(b"550 no\r\n")
+                continue
+            self.wfile.write(b"221 bye\r\n" if word == "QUIT" else b"250 ok\r\n")
+            if word == "QUIT":
+                return
+
+
+@pytest.fixture
+def post(monkeypatch: pytest.MonkeyPatch) -> Iterator[Post]:
+    """Ask for this before `world`, which reads the settings when it starts."""
+    with Post() as server:
+        threading.Thread(target=server.serve_forever, daemon=True).start()
+        for key, value in {"SMTP_HOST": "127.0.0.1", "SMTP_PORT": str(server.server_address[1]), "SMTP_SECURITY": "off", "MAIL_FROM": "Ink-Leaf <diary@diary.example>", "RECOVERY_KEY": "r" * 40}.items():
+            monkeypatch.setenv(key, value)
+        yield server
+        server.shutdown()
 
 
 @pytest.fixture

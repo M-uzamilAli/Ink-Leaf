@@ -30,20 +30,21 @@ def _kept(login: Login) -> Doc:
     return {"salt": login.salt, "rounds": login.rounds, "mark": _mark(login.proof)}
 
 
-def _way(name: str, way: Way) -> Doc:
+def way_in(name: str, way: Way) -> Doc:
     return {f"logins.{name}": _kept(way.login), f"lock.{name}": way.box.model_dump()}
 
 
-def _box(kept: Doc) -> BoxBack:
+def box_back(kept: Doc) -> BoxBack:
     return BoxBack(salt=to_text(kept["salt"]), rounds=kept["rounds"], iv=to_text(kept["iv"]), data=to_text(kept["data"]))
 
 
-def _account(user: Doc) -> Account:
+def account(user: Doc) -> Account:
     lock = user["lock"]
-    return Account(username=user["username"], lock=Lock(id=lock["id"], password=_box(lock["password"]), code=_box(lock["code"])))
+    email = user.get("email", {}).get("address")
+    return Account(username=user["username"], email=email, lock=Lock(id=lock["id"], password=box_back(lock["password"]), code=box_back(lock["code"])))
 
 
-async def _knows(db: Database, username: str, user: Doc | None, way: str, proof: bytes) -> Doc:
+async def knows(db: Database, username: str, user: Doc | None, way: str, proof: bytes) -> Doc:
     """Every guess at an account counts, wherever it comes from. Getting it right clears the count."""
     guesses = f"guess|{username}"
     await allow(db, guesses, 30, HOUR)
@@ -54,11 +55,13 @@ async def _knows(db: Database, username: str, user: Doc | None, way: str, proof:
     return user
 
 
-async def _change(db: Database, user: Doc, way: str, changes: Doc, sign_others_out: bool) -> Doc:
-    """Only if the way in that was just shown is still the current one, so two changes at once cannot mix."""
+async def change(db: Database, user: Doc, still: Doc, changes: Doc, *, gone: list[str] | None = None, sign_others_out: bool = False) -> Doc:
+    """Only if the way in that was just shown is `still` the current one, so two changes at once cannot mix."""
+    # Codes that were sent before belong to how things were before.
+    drop = {field: "" for field in ["pending", "reset", *(gone or [])]}
     changed = await db.users.find_one_and_update(
-        {"_id": user["_id"], f"logins.{way}.mark": user["logins"][way]["mark"]},
-        {"$set": changes, **({"$inc": {"session": 1}} if sign_others_out else {})},
+        {"_id": user["_id"], **still},
+        {"$unset": drop, **({"$set": changes} if changes else {}), **({"$inc": {"session": 1}} if sign_others_out else {})},
         return_document=ReturnDocument.AFTER,
     )
     if not changed:
@@ -66,7 +69,11 @@ async def _change(db: Database, user: Doc, way: str, changes: Doc, sign_others_o
     return changed
 
 
-async def _from_here(request: Request, db: Database) -> None:
+def _still(user: Doc, way: str) -> Doc:
+    return {f"logins.{way}.mark": user["logins"][way]["mark"]}
+
+
+async def from_here(request: Request, db: Database) -> None:
     await allow(db, f"login|{address(request)}", 20, 15 * MINUTE)
 
 
@@ -87,7 +94,7 @@ async def register(new: Register, request: Request, response: Response, db: Db, 
     except DuplicateKeyError:
         raise HTTPException(409, "That name is taken.") from None
     sign_in(response, user, s)
-    return _account(user)
+    return account(user)
 
 
 async def _salt(ask: AskSalt, way: str, request: Request, db: Database, s: Settings) -> Salted:
@@ -109,10 +116,10 @@ async def login_salt(ask: AskSalt, request: Request, db: Db, s: Conf) -> Salted:
 
 @router.post("/login")
 async def login(who: SignIn, request: Request, response: Response, db: Db, s: Conf) -> Account:
-    await _from_here(request, db)
-    user = await _knows(db, who.username, await db.users.find_one({"username": who.username}), "password", who.proof)
+    await from_here(request, db)
+    user = await knows(db, who.username, await db.users.find_one({"username": who.username}), "password", who.proof)
     sign_in(response, user, s)
-    return _account(user)
+    return account(user)
 
 
 @router.post("/recover/salt")
@@ -123,19 +130,19 @@ async def recover_salt(ask: AskSalt, request: Request, db: Db, s: Conf) -> Salte
 @router.post("/recover/open")
 async def recover_open(who: SignIn, request: Request, db: Db) -> Account:
     """Forgotten password, first half: the recovery code gets the box it opens."""
-    await _from_here(request, db)
-    user = await _knows(db, who.username, await db.users.find_one({"username": who.username}), "code", who.proof)
-    return _account(user)
+    await from_here(request, db)
+    user = await knows(db, who.username, await db.users.find_one({"username": who.username}), "code", who.proof)
+    return account(user)
 
 
 @router.post("/recover")
 async def recover(new: Recover, request: Request, response: Response, db: Db, s: Conf) -> Account:
     """Second half: the app has opened that box, and shut the same secret away behind a new password."""
-    await _from_here(request, db)
-    user = await _knows(db, new.username, await db.users.find_one({"username": new.username}), "code", new.proof)
-    user = await _change(db, user, "code", _way("password", new.password), sign_others_out=True)
+    await from_here(request, db)
+    user = await knows(db, new.username, await db.users.find_one({"username": new.username}), "code", new.proof)
+    user = await change(db, user, _still(user, "code"), way_in("password", new.password), sign_others_out=True)
     sign_in(response, user, s)
-    return _account(user)
+    return account(user)
 
 
 @router.post("/logout", status_code=204)
@@ -153,27 +160,27 @@ async def logout_everywhere(user: User, response: Response, db: Db, s: Conf) -> 
 async def me(user: User, response: Response, s: Conf) -> Account:
     """Asked each time the app opens, which also makes the login last longer."""
     sign_in(response, user, s)
-    return _account(user)
+    return account(user)
 
 
 @router.put("/me/password")
 async def new_password(new: NewPassword, user: User, response: Response, db: Db, s: Conf) -> Account:
-    await _knows(db, user["username"], user, "password", new.proof)
-    user = await _change(db, user, "password", _way("password", new.password), sign_others_out=True)
+    await knows(db, user["username"], user, "password", new.proof)
+    user = await change(db, user, _still(user, "password"), way_in("password", new.password), sign_others_out=True)
     sign_in(response, user, s)
-    return _account(user)
+    return account(user)
 
 
 @router.put("/me/code")
 async def new_code(new: NewCode, user: User, db: Db) -> Account:
-    await _knows(db, user["username"], user, "password", new.proof)
-    return _account(await _change(db, user, "password", _way("code", new.code), sign_others_out=False))
+    await knows(db, user["username"], user, "password", new.proof)
+    return account(await change(db, user, _still(user, "password"), way_in("code", new.code)))
 
 
 @router.post("/me/delete", status_code=204)
 async def delete_account(sure: Sure, user: User, response: Response, db: Db, s: Conf) -> None:
     """The account and everything in it, for good."""
-    await _knows(db, user["username"], user, "password", sure.proof)
+    await knows(db, user["username"], user, "password", sure.proof)
     await db.users.delete_one({"_id": user["_id"]})
     await db.things.delete_many({"user": user["_id"]})
     sign_out(response, s)

@@ -2,6 +2,7 @@
 
 import base64
 import binascii
+import re
 from typing import Annotated, Self
 
 from pydantic import AfterValidator, BaseModel, BeforeValidator, ConfigDict, Field, model_validator
@@ -111,6 +112,36 @@ def to_text(data: bytes) -> str:
     return base64.b64encode(data).decode()
 
 
+# Plain addresses only. Nothing in here can start a new line in the letter.
+Email = Annotated[str, BeforeValidator(lambda v: v.strip() if isinstance(v, str) else v), Field(max_length=254, pattern=r"^[A-Za-z0-9.!#$%&'*+/=?^_`{|}~-]{1,64}@[A-Za-z0-9-]+(\.[A-Za-z0-9-]+)+$")]
+Code = Annotated[str, BeforeValidator(lambda v: re.sub(r"[\s-]", "", v).upper() if isinstance(v, str) else v), Field(pattern=r"^[A-Z0-9]{8}$")]
+
+
+class NewEmail(Shape):
+    proof: Proof
+    email: Email
+
+
+class ConfirmEmail(Shape):
+    code: Code
+    box: Box
+
+
+class EmailCode(Shape):
+    username: Username
+    code: Code
+
+
+class FinishRecovery(EmailCode):
+    password: Way
+
+
+class RecoveryKey(BaseModel):
+    """What the app shuts the diary's secret away with, for the email way in."""
+
+    key: str
+
+
 class Salted(BaseModel):
     salt: str
     rounds: int
@@ -133,4 +164,12 @@ class Lock(BaseModel):
 
 class Account(BaseModel):
     username: str
+    # Set when a code sent there can open the diary.
+    email: str | None
     lock: Lock
+
+
+class Opened(BaseModel):
+    lock_id: str
+    box: BoxBack
+    key: str

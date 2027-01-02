@@ -54,7 +54,7 @@ Then open http://localhost:5180. Always use the same address, because a diary be
 
 ## Server
 
-There is a small server in `server`, for keeping the diary on a machine of your own and opening it from any device. It only ever gets sealed writing. **The app does not use it yet.** See [its own readme](server/readme.md).
+There is a small server in `server`, for keeping the diary on a machine of your own and opening it from any device. It only ever gets sealed writing, and can send a code by email to get back in. **The app does not use it yet.** See [its own readme](server/readme.md).
 
 ## How it fits together
 

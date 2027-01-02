@@ -1,12 +1,13 @@
 # Ink-Leaf server
 
-Keeps diaries for their owners, and cannot read them. The app seals everything before sending it. The server checks who is asking, and stores or returns what is theirs.
+Keeps diaries for their owners. The app seals everything before sending it. The server checks who is asking, and stores or returns what is theirs. It cannot open a diary, unless its owner turned on [getting back in by email](#getting-back-in).
 
 ```mermaid
 flowchart LR
   app[Ink-Leaf in the browser<br/>seals and opens] -- sealed diary, login cookie --> nginx[nginx<br/>HTTPS]
   nginx --> server[This server<br/>who are you, is it yours, not too often]
   server --> mongo[(MongoDB<br/>sealed things only)]
+  server -- a code --> mail[Mail service<br/>SMTP]
 ```
 
 ## Who knows what
@@ -15,11 +16,27 @@ flowchart LR
 | --- | --- | --- |
 | Password, recovery code | yes | never |
 | Writing, photos, recordings, dates | yes | sealed |
-| Username, how much is stored, and when | yes | yes |
+| Username, email if given, how much is stored, and when | yes | yes |
 
 The password is used twice, each time with a different salt. One result opens the diary and stays in the app. The other is the **proof** that is sent to log in, and it opens nothing.
 
-**Forgot the password?** The recovery code opens a second box with the same secret in it. The app then shuts that secret away behind a new password, and every other device is logged out. **Without the password and the code, nobody can open the diary, not even the owner of the server.** There is no reset by email, because an email could bring back the account but not the writing.
+## A new password does not touch the diary
+
+Everything in the diary is sealed with one random **secret**, which never changes. The password does not seal the diary, it only opens a small **box** with that secret in it. A new password means a new box around the same secret, so nothing has to be sealed again, however large the diary is, and nothing can get stuck halfway.
+
+## Getting back in
+
+There can be three boxes, all with the same secret in them.
+
+| Box | Opened by | Who could open it |
+| --- | --- | --- |
+| Password | what you remember | only you |
+| Recovery code | what you wrote on paper | only you |
+| Email, only if you turn it on | a code sent to your address, good for 15 minutes | you, **anyone who can read your email, and whoever runs the server** |
+
+Each way ends with a new password, and every other device is logged out. After the email way a letter says that it happened.
+
+The key to the email box is made from `RECOVERY_KEY`, which is in the settings and not in MongoDB. A stolen database or backup therefore opens nothing by itself. Someone who has both the database and the settings can open the diaries of those who turned it on, and the app should say so before they do. For everybody else, a diary stays closed for good without its password and its code.
 
 ## What it can do
 
@@ -28,6 +45,8 @@ The password is used twice, each time with a different salt. One result opens th
 | `POST /api/register` | New account |
 | `POST /api/login/salt`, `POST /api/login` | Log in |
 | `POST /api/recover/salt`, `/recover/open`, `/recover` | New password with the recovery code |
+| `POST /api/me/email`, `/me/email/confirm`, `/me/email/delete` | Turn the email way in on or off |
+| `POST /api/recover/email`, `/recover/email/open`, `/recover/email/finish` | New password with a code by email |
 | `GET /api/me` | Am I still logged in? Also makes the login last longer |
 | `PUT /api/me/password`, `PUT /api/me/code` | New password, new recovery code |
 | `POST /api/logout`, `POST /api/logout/everywhere` | Log out |
@@ -46,6 +65,8 @@ A thing is sent as raw bytes: 12 bytes of `iv`, then the sealed data. `X-Kind` i
 | --- | --- |
 | Logging in or recovering, from one address | 20 in 15 minutes |
 | Guesses at one account, from anywhere | 30 an hour, cleared by a right one |
+| Letters | 5 an hour for one account or to one address, 10 from one place |
+| Tries at one emailed code | 10 |
 | New accounts, from one address | 10 an hour |
 | Reading and writing, per account | 600 a minute |
 | One thing | 15 MB |
@@ -69,6 +90,7 @@ You need Python 3.12 or newer, MongoDB and nginx. These steps are for Ubuntu, wi
    sudo /opt/ink-leaf/venv/bin/pip install -r /opt/ink-leaf/server/requirements.txt
    ```
 3. **Settings.** Copy `example.env` to `/etc/ink-leaf.env`, fill it in, and run `sudo chmod 600 /etc/ink-leaf.env`.
+   For email, use the SMTP details of a mail service. Port 587 or 465 is best, because many VM providers block port 25. Leave `SMTP_HOST` empty to do without email.
 4. **Keep it running.**
    ```
    sudo cp /opt/ink-leaf/server/deploy/ink-leaf.service /etc/systemd/system/
@@ -78,7 +100,7 @@ You need Python 3.12 or newer, MongoDB and nginx. These steps are for Ubuntu, wi
 5. **nginx.** Start from `deploy/nginx.conf` and put in your own address and certificate. Keep its `X-Forwarded-For` line as it is, because the limits depend on it.
 6. Open `https://your-address/api/health`. It should say `{"ok":true}`. If not, look at `journalctl -u ink-leaf`.
 
-**Make backups** with `mongodump`. They are sealed as well, but losing them loses the diaries.
+**Make backups** with `mongodump`. They are sealed as well, but losing them loses the diaries. Keep a copy of `RECOVERY_KEY` too, but **somewhere else**: together they open the diaries of those who use the email way in.
 
 ## Try it on your own computer
 
