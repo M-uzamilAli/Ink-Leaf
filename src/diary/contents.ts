@@ -73,6 +73,13 @@ export function monthAfter(month: string, by: number) {
   return monthOf(toKey(new Date(d.getFullYear(), d.getMonth() + by, 1)))
 }
 
+/** The day that follows the front of the book when it lies open at `month`: the first one written from there on, or else today. */
+export const dayBehind = ({ month, entries }: Contents, today: string) =>
+  entries
+    .map((e) => e.date)
+    .filter((date) => monthOf(date) >= month && date < today)
+    .sort()[0] ?? today
+
 export const monthName = (month: string) => firstOf(month).toLocaleDateString(undefined, { month: 'long', year: 'numeric' })
 
 /** Every day of a month, and how many places stay empty before the first. Weeks begin on `weekStart`, 0 for Sunday. */
