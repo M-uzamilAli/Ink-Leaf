@@ -19,7 +19,7 @@ import { LockSheet, type LockTask } from './controls/LockSheet'
 import { Settings } from './controls/Settings'
 import { Sheet } from './controls/Sheet'
 import { Tray } from './controls/Tray'
-import { entryOf, monthAfter, monthName, monthOf, type Apart } from './diary/contents'
+import { dayBehind, entryOf, monthName, monthOf, type Apart } from './diary/contents'
 import { blankPage, isBlankDay, isBlankPage, longDate, todayKey } from './diary/day'
 import { placePhoto } from './diary/place'
 import { marksOf, part, rewrite, styledOf, withStyled, type Styled } from './diary/styled'
@@ -221,7 +221,8 @@ function Diary({ onLocked }: { onLocked: () => void }) {
   }, [begin])
 
   const earlier = dates.filter((d) => d < day.date).at(-1)
-  const later = [...new Set([...dates, todayKey()])].sort().find((d) => d > day.date)
+  // The book ends at today. A day that has not come yet cannot be turned to.
+  const later = [...new Set([...dates, todayKey()])].sort().find((d) => d > day.date && d <= todayKey())
   const canAddSheet = !later && day.pages.slice(first).some((p) => !isBlankPage(p))
   const forward: 'page' | 'day' | 'sheet' | null =
     first + perView < day.pages.length ? 'page' : later ? 'day' : canAddSheet ? 'sheet' : null
@@ -238,11 +239,11 @@ function Diary({ onLocked }: { onLocked: () => void }) {
     const entries = (await readAllDays()).filter((d) => !isBlankDay(d)).map(entryOf)
     return { day: current.current, page: 0, apart: { month, entries } }
   }
-  /** A day where its writing ends. The open one may hold words that are not saved yet. */
-  const opened = async (date: string): Promise<View> => {
-    const found = date === current.current.date ? current.current : await load(date)
-    return { day: found, page: lastWritten(found) }
-  }
+  /** A day from its first page. The open one may hold words that are not saved yet. */
+  const startOf = useCallback(
+    async (date: string): Promise<View> => ({ day: date === current.current.date ? current.current : await load(date), page: 0 }),
+    [current, load],
+  )
 
   /** Fetches what lies one turn away, ready to show under the lifting paper. */
   const prepare = async (direction: Direction): Promise<View | null> => {
@@ -251,12 +252,9 @@ function Diary({ onLocked }: { onLocked: () => void }) {
       if (apart?.at === 'end') return direction === 1 ? null : { day: current.current, page }
       if (apart?.at === 'name') return direction === 1 ? await frontAt(monthOf(todayKey())) : null
       if (apart && front) {
-        const { month, entries } = front
-        const at = apart.page
-        const day = current.current
-        if (single && at === (direction === 1 ? 0 : 1)) return { day, page: 1 - at, apart: front }
-        if (direction === 1 && month >= monthOf(todayKey())) return await opened(todayKey())
-        return { day, page: single && direction === -1 ? 1 : 0, apart: { month: monthAfter(month, direction), entries } }
+        if (single && apart.page === (direction === 1 ? 0 : 1)) return { day: current.current, page: 1 - apart.page, apart: front }
+        // Nothing lies before the front. Other months are picked on its page.
+        return direction === 1 ? await startOf(dayBehind(front, todayKey())) : null
       }
       if (!kind) return { day: current.current, page: 1, apart: 'end' }
       if (kind === 'front') return await frontAt(monthOf(day.date))
@@ -320,15 +318,15 @@ function Diary({ onLocked }: { onLocked: () => void }) {
   const goToDay = useCallback(
     async (date: string) => {
       const now = current.current
-      if (date === now.date) return void (apart && (await play({ day: now, page }, toDays)))
+      if (date === now.date && !apart) return
       try {
-        if (!(await flush())) return notSaved()
-        await play({ day: await load(date), page: 0 }, apart ? toDays : date > now.date ? 1 : -1)
+        if (date !== now.date && !(await flush())) return notSaved()
+        await play(await startOf(date), apart ? toDays : date > now.date ? 1 : -1)
       } catch {
         setNotice('That page could not be opened. Try again.')
       }
     },
-    [apart, current, flush, load, page, play, toDays],
+    [apart, current, flush, play, startOf, toDays],
   )
 
   /** Turns to the front of the book, and from there back to where you were. */
@@ -752,7 +750,9 @@ function Diary({ onLocked }: { onLocked: () => void }) {
     }
     if (single && apart.page === 0 && direction === 1) return 'Index'
     if (single && apart.page === 1 && direction === -1) return monthName(front.month)
-    return direction === 1 && front.month >= monthOf(todayKey()) ? 'Today' : monthName(monthAfter(front.month, direction))
+    if (direction === -1) return null
+    const next = dayBehind(front, todayKey())
+    return next === todayKey() ? 'Today' : longDate(next)
   }
   /** From the first year written in to this one. */
   const thisYear = todayKey().slice(0, 4)

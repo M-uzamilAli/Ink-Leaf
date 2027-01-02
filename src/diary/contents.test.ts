@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { daysOf, entryOf, monthAfter } from './contents'
+import { dayBehind, daysOf, entryOf, monthAfter } from './contents'
 import { blankDay, blankPage } from './day'
 import { join, written } from './styled'
 import type { Day, PageData, Pen } from './types'
@@ -43,5 +43,20 @@ describe('months', () => {
     const { lead, days } = daysOf('2026-12', 1)
     expect([lead, days.length, days.at(-1)]).toEqual([1, 31, '2026-12-31'])
     expect(daysOf('2028-02', 0).days).toHaveLength(29)
+  })
+})
+
+describe('the day behind the front of the book', () => {
+  const entries = ['2026-12-20', '2026-11-03', '2027-01-01', '2027-01-02'].map((date) => ({ date, title: 'x', ink: 'ink', hand: 'neat' }) as const)
+  it('is the first one written in the month it lies open at', () => {
+    expect(dayBehind({ month: '2027-01', entries }, '2027-01-02')).toBe('2027-01-01')
+    expect(dayBehind({ month: '2026-11', entries }, '2027-01-02')).toBe('2026-11-03')
+  })
+  it('is the next one written when that month is empty', () => {
+    expect(dayBehind({ month: '2026-10', entries }, '2027-01-02')).toBe('2026-11-03')
+  })
+  it('is never later than today', () => {
+    expect(dayBehind({ month: '2027-01', entries: [] }, '2027-01-02')).toBe('2027-01-02')
+    expect(dayBehind({ month: '2027-01', entries: entries.slice(3) }, '2027-01-01')).toBe('2027-01-01')
   })
 })

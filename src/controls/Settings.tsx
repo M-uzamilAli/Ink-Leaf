@@ -8,8 +8,8 @@ import type { LockTask } from './LockSheet'
 import { Sheet } from './Sheet'
 
 const COVERS: { key: CoverKey; name: string }[] = [
-  { key: 'rose', name: 'Rose and olive' },
   { key: 'persimmon', name: 'Persimmon and teal' },
+  { key: 'rose', name: 'Rose and olive' },
 ]
 const HASTES: { key: Haste; name: string }[] = [
   { key: 'off', name: 'Off' },
