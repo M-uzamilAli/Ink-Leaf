@@ -177,7 +177,7 @@ export function VoicePiece({ photo, x, bounds, selected, movable, typing, readOn
         readOnly={readOnly || !typing}
         tabIndex={readOnly || !typing ? -1 : 0}
         aria-label="Name of the recording"
-        placeholder={typing ? 'name it' : ''}
+        placeholder={selected && typing ? 'name it' : ''}
         onFocus={() => onSelect(true)}
         onChange={(e) => onChange({ caption: e.target.value }, false)}
       />
