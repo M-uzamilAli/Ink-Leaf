@@ -86,6 +86,14 @@ export type Edge = 'print' | 'stitch' | 'stamp' | 'torn' | 'bare'
 /** Colour and pattern of the tape, corners or pin. */
 export type Tint = 'desk' | 'red' | 'gold' | 'leaf' | 'blue' | 'kraft'
 
+/** A recording of your voice. */
+export interface Voice {
+  seconds: number
+  /** How loud it is along the way, each from 0 to 9. */
+  wave: number[]
+}
+
+/** A photo, or a recording, which lies on the page in the same way. */
 export interface Photo {
   id: string
   blobId: string
@@ -101,6 +109,8 @@ export interface Photo {
   hold?: Hold
   edge?: Edge
   tint?: Tint
+  /** Set on a recording. The caption is its name. */
+  voice?: Voice
 }
 
 export interface PageData {

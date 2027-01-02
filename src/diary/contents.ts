@@ -58,7 +58,7 @@ export function entryOf(day: Day): Entry {
   if (words) return words
   const photos = day.pages.flatMap((p) => p.photos)
   const caption = photos.find((p) => p.caption.trim())?.caption.trim()
-  return { date, title: caption ? short(caption) : photos.length ? 'A photo' : 'A drawing', ink, hand }
+  return { date, title: caption ? short(caption) : photos.length ? (photos.every((p) => p.voice) ? 'A recording' : 'A photo') : 'A drawing', ink, hand }
 }
 
 /** Where the book can lie open other than at a day: the page with the name for its cover, its front, or its very last page. */

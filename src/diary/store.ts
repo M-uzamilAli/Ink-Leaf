@@ -3,6 +3,7 @@ import { isBlankDay, trimDay } from './day'
 import { hiddenName, seal, sealJson, unseal, unsealJson, type Keys, type Lock, type Sealed } from './lock'
 import type { Bookmark, Day } from './types'
 
+/** A picture, or a recording. */
 export interface StoredPhoto {
   id: string
   blob: Blob
@@ -17,6 +18,8 @@ export interface SealedDay {
 }
 export interface SealedPhoto {
   id: string
+  /** Set on recordings, which are kept in files of their own. */
+  voice?: true
   about: Sealed
   iv: Sealed['iv']
   blob: Blob
@@ -122,6 +125,8 @@ async function sealDay(mine: Keys, day: Day): Promise<SealedDay> {
 const unsealDate = (mine: Keys, { id, about }: SealedDay) => unsealJson<string>(mine, `about ${id}`, about)
 export const unsealDay = (mine: Keys, { id, body }: SealedDay) => unsealJson<Day>(mine, `body ${id}`, body)
 
+export const isVoice = (blob: Blob) => blob.type.startsWith('audio/')
+
 interface AboutPhoto {
   id: string
   type: string
@@ -131,9 +136,9 @@ async function sealPhoto(mine: Keys, photo: StoredPhoto): Promise<SealedPhoto> {
   const id = await photoName(mine, photo.id)
   const about: AboutPhoto = { id: photo.id, type: photo.blob.type, addedAt: photo.addedAt }
   const { iv, data } = await seal(mine, `body ${id}`, new Uint8Array(await photo.blob.arrayBuffer()))
-  return { id, about: await sealJson(mine, `about ${id}`, about), iv, blob: new Blob([data]) }
+  return { id, ...(isVoice(photo.blob) ? { voice: true } : {}), about: await sealJson(mine, `about ${id}`, about), iv, blob: new Blob([data]) }
 }
-const aboutPhoto = (mine: Keys, { id, about }: SealedPhoto) => unsealJson<AboutPhoto>(mine, `about ${id}`, about)
+export const aboutPhoto = (mine: Keys, { id, about }: Pick<SealedPhoto, 'id' | 'about'>) => unsealJson<AboutPhoto>(mine, `about ${id}`, about)
 export async function unsealPhoto(mine: Keys, sealed: SealedPhoto): Promise<StoredPhoto> {
   const { id, type, addedAt } = await aboutPhoto(mine, sealed)
   const data = await unseal(mine, `body ${sealed.id}`, { iv: sealed.iv, data: new Uint8Array(await sealed.blob.arrayBuffer()) })

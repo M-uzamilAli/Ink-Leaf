@@ -1,4 +1,4 @@
-import { Eraser, ImagePlus, MousePointer2, Pen, Type, Undo2, WandSparkles, type LucideIcon } from 'lucide-react'
+import { Eraser, ImagePlus, Mic, MousePointer2, Pen, Type, Undo2, WandSparkles, type LucideIcon } from 'lucide-react'
 import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { InkLine } from '../book/InkLine'
 import { shapePoints, wavy } from '../book/shapes'
@@ -97,10 +97,13 @@ interface Props {
   onPen: (change: Partial<PenChoice>) => void
   marking: MarkProps
   onPhotos: (files: File[]) => void
+  /** Starts or stops recording. Missing where there is no way to record. */
+  onVoice?: () => void
+  recording: boolean
   onUndo: () => void
 }
 
-export function Tray({ tool, nib, shape, pen, canUndo, onTool, onNib, onShape, rubber, onRubber, onPen, marking, onPhotos, onUndo }: Props) {
+export function Tray({ tool, nib, shape, pen, canUndo, onTool, onNib, onShape, rubber, onRubber, onPen, marking, onPhotos, onVoice, recording, onUndo }: Props) {
   const file = useRef<HTMLInputElement>(null)
   const well = useRef<HTMLDivElement>(null)
   /** Whose choices are laid out: a tool's, or the inks. */
@@ -245,6 +248,11 @@ export function Tray({ tool, nib, shape, pen, canUndo, onTool, onNib, onShape, r
           e.target.value = ''
         }}
       />
+      {onVoice ? (
+        <button aria-label="Record your voice" title={recording ? 'Stop recording' : 'Record your voice'} aria-pressed={recording} onClick={onVoice}>
+          <Mic aria-hidden="true" />
+        </button>
+      ) : null}
       <div className="well" ref={open === 'inks' ? well : undefined}>
         <button aria-label="Ink colour" title="Ink colour" aria-expanded={open === 'inks'} onClick={(e) => toggle('inks', e.detail)}>
           <span className={`drop ink-${pen.ink}`} />

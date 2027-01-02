@@ -204,7 +204,7 @@ export function LockSheet({ task, lock, before, onLock, onRecovered, onErased, o
         </form>
       ) : step === 'choose' ? (
         <form className="slip" onSubmit={(e) => void choose(e)}>
-          {task === 'on' ? <p>Your words, drawings and photos will be scrambled. Only your password can make them readable again.</p> : null}
+          {task === 'on' ? <p>Your words, drawings, photos and recordings will be scrambled. Only your password can make them readable again.</p> : null}
           <Field
             key="next"
             label={task === 'on' ? 'Password' : 'New password'}

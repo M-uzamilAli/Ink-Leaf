@@ -1,4 +1,4 @@
-import { adoptSealed, heldKeys, readAllDays, readAllPhotos, readDay, readSealed, unsealDay, unsealPhoto, writeDay, writePhoto } from './store'
+import { aboutPhoto, adoptSealed, heldKeys, isVoice, readAllDays, readAllPhotos, readDay, readSealed, unsealDay, unsealPhoto, writeDay, writePhoto } from './store'
 import { todayKey } from './day'
 import { openWith, WrongKey, type Box, type Keys, type Lock, type Sealed } from './lock'
 import type { Day } from './types'
@@ -7,7 +7,14 @@ interface Backup {
   app: 'ink-leaf'
   version: 1
   days: Day[]
-  photos: { id: string; data: string }[]
+  photos: ({ id: string } & Body)[]
+}
+
+/** What is in a picture or a recording. A backup has it as `data`. The file next to the project only names a file of its own for it. */
+interface Body {
+  data?: string
+  file?: string
+  blob?: Blob
 }
 
 /** The same, sealed. It opens with the password the diary had when it was saved. */
@@ -16,7 +23,7 @@ export interface LockedBackup {
   version: 2
   lock: { id: string; password: Packed<Box>; code: Packed<Box> }
   days: { id: string; about: Packed<Sealed>; body: Packed<Sealed> }[]
-  photos: { id: string; about: Packed<Sealed>; iv: string; data: string }[]
+  photos: ({ id: string; voice?: true; about: Packed<Sealed>; iv: string } & Body)[]
 }
 /** Bytes written out as letters, so they fit in a text file. */
 type Packed<T> = { [K in keyof T]: T[K] extends Uint8Array ? string : T[K] }
@@ -42,7 +49,16 @@ const toDataUrl = (blob: Blob) =>
     reader.readAsDataURL(blob)
   })
 
-async function lockedBackup(): Promise<LockedBackup | null> {
+const ENDINGS: Record<string, string> = { 'audio/webm': 'webm', 'audio/mp4': 'm4a' }
+/** What kind of recording a file holds. Locked ones say so themselves, once they are opened. */
+export const kindOf = (file: string) => Object.keys(ENDINGS).find((type) => file.endsWith(`.${ENDINGS[type]}`)) ?? ''
+/** Sealed again, the same recording is a different file. */
+const sealedName = (id: string, iv: Uint8Array) => `${id}-${[...iv].map((n) => n.toString(16).padStart(2, '0')).join('')}.sealed`
+
+/** With `apart`, recordings are put in there under the name of their file, instead of in the backup itself. */
+type Apart = Map<string, Blob>
+
+async function lockedBackup(apart?: Apart): Promise<LockedBackup | null> {
   const found = await readSealed()
   if (!found) return null
   const { lock, days, photos } = found
@@ -52,19 +68,32 @@ async function lockedBackup(): Promise<LockedBackup | null> {
     lock: { id: lock.id, password: packBox(lock.password), code: packBox(lock.code) },
     days: days.map((d) => ({ id: d.id, about: packSealed(d.about), body: packSealed(d.body) })),
     photos: await Promise.all(
-      photos.map(async (p) => ({ id: p.id, about: packSealed(p.about), iv: pack(p.iv), data: pack(new Uint8Array(await p.blob.arrayBuffer())) })),
+      photos.map(async (p) => {
+        const sealed = { id: p.id, ...(p.voice ? { voice: p.voice } : {}), about: packSealed(p.about), iv: pack(p.iv) }
+        if (!apart || !p.voice) return { ...sealed, data: pack(new Uint8Array(await p.blob.arrayBuffer())) }
+        const file = sealedName(p.id, p.iv)
+        apart.set(file, p.blob)
+        return { ...sealed, file }
+      }),
     ),
   }
 }
 
-async function openBackup(): Promise<Backup> {
+async function openBackup(apart?: Apart): Promise<Backup> {
   const [days, stored] = await Promise.all([readAllDays(), readAllPhotos()])
-  const photos = await Promise.all(stored.map(async (p) => ({ id: p.id, data: await toDataUrl(p.blob) })))
+  const photos = await Promise.all(
+    stored.map(async (p) => {
+      if (!apart || !isVoice(p.blob)) return { id: p.id, data: await toDataUrl(p.blob) }
+      const file = `${p.id}.${ENDINGS[p.blob.type] ?? 'webm'}`
+      apart.set(file, p.blob)
+      return { id: p.id, file }
+    }),
+  )
   return { app: 'ink-leaf', version: 1, days, photos }
 }
 
 /** A locked diary makes a locked backup. */
-export const currentBackup = async () => (await lockedBackup()) ?? (await openBackup())
+export const currentBackup = async (apart?: Apart) => (await lockedBackup(apart)) ?? (await openBackup(apart))
 
 export async function saveBackup() {
   const backup = await currentBackup()
@@ -83,6 +112,9 @@ const isSealed = (x?: Packed<Sealed>) => isText(x?.iv) && isText(x?.data)
 // A damaged file should not keep the browser counting for hours.
 const isBox = (x?: Packed<Box>) => isSealed(x) && isText(x?.salt) && Number.isInteger(x?.rounds) && x!.rounds > 0 && x!.rounds <= 5_000_000
 
+/** Names a file that lies in the folder itself, and nowhere else. */
+const isFile = (x: unknown) => typeof x === 'string' && /^[\w-]+\.\w+$/.test(x)
+
 const isLockedBackup = (data: LockedBackup) =>
   isText(data.lock?.id) &&
   isBox(data.lock.password) &&
@@ -90,11 +122,11 @@ const isLockedBackup = (data: LockedBackup) =>
   isList(data.days) &&
   data.days.every((d) => isText(d.id) && isSealed(d.about) && isSealed(d.body)) &&
   isList(data.photos) &&
-  data.photos.every((p) => isText(p.id) && isSealed(p.about) && isText(p.iv) && isText(p.data))
+  data.photos.every((p) => isText(p.id) && isSealed(p.about) && isText(p.iv) && (isText(p.data) || isFile(p.file)))
 
 const isBackup = (data: Backup) =>
   isList(data.photos) &&
-  data.photos.every((p) => typeof p.id === 'string' && /^data:image\//.test(p.data)) &&
+  data.photos.every((p) => typeof p.id === 'string' && (p.blob ? /^(image|audio)\//.test(p.blob.type) : p.data === undefined ? isFile(p.file) : /^data:(image|audio)\//.test(p.data))) &&
   isList(data.days) &&
   data.days.every(
     (d) =>
@@ -114,13 +146,25 @@ export function parseBackup(text: string): Backup | LockedBackup {
 
 const lockOf = ({ lock }: LockedBackup): Lock => ({ id: lock.id, password: unpackBox(lock.password), code: unpackBox(lock.code) })
 const dayOf = (d: LockedBackup['days'][number]) => ({ id: d.id, about: unpackSealed(d.about), body: unpackSealed(d.body) })
-const photoOf = (p: LockedBackup['photos'][number]) => ({ id: p.id, about: unpackSealed(p.about), iv: unpack(p.iv), blob: new Blob([unpack(p.data)]) })
+const photoOf = (p: LockedBackup['photos'][number], blob: Blob) => ({ id: p.id, ...(p.voice ? { voice: p.voice } : {}), about: unpackSealed(p.about), iv: unpack(p.iv), blob })
+
+/** Brings a recording that is kept in a file of its own. Null when it is not there, or not needed. `id` is what the diary calls it. */
+export type Bring = (file: string, id?: string) => Promise<Blob | null>
+const nothing: Bring = async () => null
+const bodyOf = async ({ data, file }: Body, bring: Bring, id?: string) => (data !== undefined ? new Blob([unpack(data)]) : bring(file!, id))
 
 /** Puts a locked backup in as it is, lock and all. Only for a browser that has no diary yet. */
-export const adoptBackup = (locked: LockedBackup) => adoptSealed(lockOf(locked), locked.days.map(dayOf), locked.photos.map(photoOf))
+export async function adoptBackup(locked: LockedBackup, bring = nothing) {
+  const photos = []
+  for (const p of locked.photos) {
+    const blob = await bodyOf(p, bring)
+    if (blob) photos.push(photoOf(p, blob))
+  }
+  await adoptSealed(lockOf(locked), locked.days.map(dayOf), photos)
+}
 
 /** Opens a locked backup. Without `words` it tries the key of this diary. Throws WrongKey when it does not fit. */
-export async function unlockBackup(locked: LockedBackup, words?: string): Promise<Backup> {
+export async function unlockBackup(locked: LockedBackup, words?: string, bring = nothing): Promise<Backup> {
   const lock = lockOf(locked)
   const held = heldKeys()
   let keys: Keys
@@ -129,12 +173,13 @@ export async function unlockBackup(locked: LockedBackup, words?: string): Promis
     keys = held
   } else keys = await openWith(lock, { password: words }).catch((e) => (e instanceof WrongKey ? openWith(lock, { code: words }) : Promise.reject(e)))
   const days = await Promise.all(locked.days.map((d) => unsealDay(keys, dayOf(d))))
-  const photos = await Promise.all(
-    locked.photos.map(async (p) => {
-      const photo = await unsealPhoto(keys, photoOf(p))
-      return { id: photo.id, data: await toDataUrl(photo.blob) }
-    }),
-  )
+  const photos = []
+  for (const p of locked.photos) {
+    const blob = await bodyOf(p, bring, (await aboutPhoto(keys, { id: p.id, about: unpackSealed(p.about) })).id)
+    if (!blob) continue
+    const photo = await unsealPhoto(keys, photoOf(p, blob))
+    photos.push({ id: photo.id, blob: photo.blob })
+  }
   const backup: Backup = { app: 'ink-leaf', version: 1, days, photos }
   if (!isBackup(backup)) throw new Error('Not an Ink-Leaf backup')
   return backup
@@ -145,7 +190,9 @@ export const shouldRestore = (incoming: Day, existing?: Day) => !existing || inc
 
 export async function restoreBackup({ days, photos }: Backup) {
   for (const p of photos) {
-    await writePhoto({ id: p.id, blob: await (await fetch(p.data)).blob(), addedAt: Date.now() })
+    // A recording that lies in a file of its own, which was not brought along.
+    if (!p.blob && !p.data) continue
+    await writePhoto({ id: p.id, blob: p.blob ?? (await (await fetch(p.data!)).blob()), addedAt: Date.now() })
   }
   let restored = 0
   for (const day of days) {

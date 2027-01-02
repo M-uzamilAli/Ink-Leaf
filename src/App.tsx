@@ -2,7 +2,7 @@ import { BookX, CalendarDays, Lock as Padlock, LockOpen, Settings2 } from 'lucid
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { Book, type CoverState } from './book/Book'
 import { Credits } from './book/EndPage'
-import { flowAround, gapsOn, sameGaps } from './book/around'
+import { flowAround, gapsOn, placeForSlip, sameGaps, SLIP_H, SLIP_W } from './book/around'
 import { MAP, MAPS, REACH } from './book/curve'
 import { flowText, type Fits } from './book/flow'
 import { holdBelow, keepPlaces } from './book/hold'
@@ -10,20 +10,23 @@ import { forgetWords, loadHands, pageFits, spaceWidth, spotAfter } from './book/
 import { forgetPhotos, importPhoto } from './book/photos'
 import type { SpreadTools } from './book/Spread'
 import type { CaretRequest } from './book/Writing'
+import { canRecord, type Recorded } from './book/recorder'
 import { rubOut } from './book/rub'
 import { playSound, type Sound } from './book/sound'
 import { Unlock, type UnlockHandle } from './book/Unlock'
+import { useRecorder } from './book/useRecorder'
 import { calm, useTurn, type Direction, type View } from './book/useTurn'
 import { Emphasis } from './controls/Emphasis'
 import { LockSheet, type LockTask } from './controls/LockSheet'
+import { RecordingSlip, UnsavedSlip } from './controls/RecordingSlip'
 import { Settings } from './controls/Settings'
 import { Sheet } from './controls/Sheet'
 import { Tray } from './controls/Tray'
 import { dayBehind, entryOf, monthName, monthOf, type Apart } from './diary/contents'
-import { blankPage, isBlankDay, isBlankPage, longDate, todayKey } from './diary/day'
+import { blankPage, isBlankDay, isBlankPage, longDate, newId, todayKey } from './diary/day'
 import { placePhoto } from './diary/place'
 import { marksOf, part, rewrite, styledOf, withStyled, type Styled } from './diary/styled'
-import { clearHalfMade, clearUnusedPhotos, heldKeys, holdKeys, onErasedElsewhere, onLockChangedElsewhere, readAllDays, readLock, readMark } from './diary/store'
+import { clearHalfMade, clearUnusedPhotos, heldKeys, holdKeys, onErasedElsewhere, onLockChangedElsewhere, readAllDays, readLock, readMark, writePhoto } from './diary/store'
 import { LINE_W, SIZES, type Day, type Glow, type Mark, type Marks, type PageData, type Pen, type Photo, type Shape, type TextSize, type Tool } from './diary/types'
 import { takeFromFolder } from './diary/folder'
 import { canLock, openWith, WrongKey, type Lock } from './diary/lock'
@@ -297,10 +300,12 @@ function Diary({ onLocked }: { onLocked: () => void }) {
     return true
   }
 
+  /** Paper sounds would end up in a recording. */
+  const recordingNow = useRef(false)
   const audible = prefs.sound
   const onSound = useCallback(
     (sound: Sound, seconds?: number, strength?: number) => {
-      if (audible) playSound(sound, seconds, strength)
+      if (audible && !recordingNow.current) playSound(sound, seconds, strength)
     },
     [audible],
   )
@@ -513,6 +518,25 @@ function Diary({ onLocked }: { onLocked: () => void }) {
     [current, onPages, onSound],
   )
 
+  /** Lays a recording on the open day, just below what is written there. */
+  const addVoice = useCallback(
+    async ({ blob, seconds, wave }: Recorded) => {
+      const blobId = newId()
+      await writePhoto({ id: blobId, blob, addedAt: Date.now() })
+      const now = current.current
+      const index = Math.min(Math.max(activePage.current, first), first + perView - 1, now.pages.length - 1)
+      const words = styledOf(now.pages[index], now)
+      const row = words.text.trim() ? spotAfter(words, gapsOn(now.pages, index)).row + (words.text.endsWith('\n') ? 0 : 1) : 0
+      const slip: Photo = { id: newId(), blobId, ...placeForSlip(now.pages[index], row), width: SLIP_W, ratio: SLIP_H / SLIP_W, tilt: -0.8, caption: '', voice: { seconds, wave } }
+      onPages((all) => all.map((p, i) => (i === index ? { ...p, photos: [...p.photos, slip] } : p)), true)
+      recordingNow.current = false
+      onSound('photo')
+    },
+    [current, first, onPages, onSound, perView],
+  )
+  const voice = useRecorder(addVoice, setNotice)
+  recordingNow.current = !!voice.recording
+
   useEffect(() => {
     const paste = (e: ClipboardEvent) => {
       const files = [...(e.clipboardData?.files ?? [])].filter((f) => f.type.startsWith('image/'))
@@ -703,6 +727,8 @@ function Diary({ onLocked }: { onLocked: () => void }) {
   }
 
   const closeCover = async () => {
+    // What is being said goes on the page first, while it can still be locked away with the rest.
+    if (!(await voice.stop())) return
     if (!(await flush())) return notSaved()
     onSound('close', calm() ? 0 : SHUT_S)
     if (!calm()) {
@@ -715,7 +741,8 @@ function Diary({ onLocked }: { onLocked: () => void }) {
     }
     setCover('closed')
   }
-  useLeftAlone(!!lock && cover === 'open', () => {
+  // Someone who is talking has not left.
+  useLeftAlone(!!lock && cover === 'open' && !voice.recording, () => {
     setSheet(null)
     void closeCover()
   })
@@ -815,6 +842,8 @@ function Diary({ onLocked }: { onLocked: () => void }) {
           onPen={pickPen}
           marking={marking}
           onPhotos={(files) => void addPhotos(Math.min(Math.max(activePage.current, first), first + perView - 1), files)}
+          onVoice={canRecord() ? () => void (voice.recording ? voice.stop() : voice.start()) : undefined}
+          recording={!!voice.recording}
           onUndo={undo}
         />
       </footer>
@@ -850,6 +879,9 @@ function Diary({ onLocked }: { onLocked: () => void }) {
           naming={{ onChange: setPrefs, onDone: () => void closeCover() }}
         />
       </main>
+
+      {voice.recording ? <RecordingSlip recording={voice.recording} onStop={() => void voice.stop()} /> : null}
+      {voice.unsaved ? <UnsavedSlip seconds={voice.unsaved.seconds} onAgain={voice.again} /> : null}
 
       {open && !sheet && !apart && tool === 'write' ? <Emphasis {...marking} /> : null}
 
