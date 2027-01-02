@@ -1,12 +1,18 @@
 import { describe, expect, it, vi } from 'vitest'
 import { pack, parseBackup, unpack } from './backup'
-import { hiddenName, makeLock, newCode, openWith, sealJson, tidyCode, unsealJson, withNew, WrongKey } from './lock'
+import { boxAgain, hiddenName, loginHash, makeSecret, openBox, openWith, sealJson, tidyCode, unsealJson, WrongKey, type Lock } from './lock'
 
 // Only the browser has a place to store things.
 vi.mock('./store', () => ({}))
 
 const FAST = 1000
-const made = () => makeLock('three green kites', 'ABCD-EFGH-JKLM-NPQR-STUV-WXYZ', FAST)
+const PASSWORD = { password: 'three green kites' }
+/** A diary from before there were accounts, with a code on paper. */
+async function made() {
+  const { id, box, keys } = await makeSecret(PASSWORD, FAST)
+  const lock: Lock = { id, password: box, code: await boxAgain(box, PASSWORD, { code: 'ABCD-EFGH-JKLM-NPQR-STUV-WXYZ' }, FAST) }
+  return { lock, box, keys }
+}
 
 describe('the lock', () => {
   it('opens with the password or the code, to the same writing', async () => {
@@ -23,9 +29,8 @@ describe('the lock', () => {
   })
   it('keeps nothing that gives it away', async () => {
     const { lock, keys } = await made()
-    const kept = new TextDecoder('latin1').decode(Uint8Array.from([lock.password, lock.code].flatMap((b) => [...b.salt, ...b.iv, ...b.data])))
+    const kept = new TextDecoder('latin1').decode(Uint8Array.from([lock.password!, lock.code!].flatMap((b) => [...b.salt, ...b.iv, ...b.data])))
     expect(kept).not.toContain('kites')
-    expect(JSON.stringify(Object.keys(lock).sort())).toBe('["code","id","password"]')
     await expect(crypto.subtle.exportKey('raw', keys.seal)).rejects.toThrow()
   })
   it('seals the same words differently each time', async () => {
@@ -40,18 +45,35 @@ describe('the lock', () => {
     note.data[0] ^= 1
     await expect(unsealJson(keys, 'day 1', note)).rejects.toThrow()
   })
-  it('takes a new password without touching the writing or the code', async () => {
-    const { lock, keys } = await made()
+  it('takes a new password without touching the writing', async () => {
+    const { lock, box, keys } = await made()
     const note = await sealJson(keys, 'day', 'x')
-    const next = await withNew(lock, { code: 'ABCDEFGHJKLMNPQRSTUVWXYZ' }, { password: 'seven old boats' }, FAST)
-    await expect(openWith(next, { password: 'three green kites' })).rejects.toBeInstanceOf(WrongKey)
-    expect(await unsealJson(await openWith(next, { password: 'seven old boats' }), 'day', note)).toBe('x')
-    expect(next.code).toEqual(lock.code)
-    await expect(withNew(lock, { password: 'wrong one' }, { password: 'mine now' }, FAST)).rejects.toBeInstanceOf(WrongKey)
+    const next = await boxAgain(box, PASSWORD, { password: 'seven old boats' }, FAST)
+    await expect(openBox(lock.id, next, PASSWORD)).rejects.toBeInstanceOf(WrongKey)
+    expect(await unsealJson(await openBox(lock.id, next, { password: 'seven old boats' }), 'day', note)).toBe('x')
+    await expect(boxAgain(box, { password: 'wrong one' }, { password: 'mine now' }, FAST)).rejects.toBeInstanceOf(WrongKey)
+  })
+  it('opens with the server\'s key after a forgotten password', async () => {
+    const begun = await makeSecret({ server: 'a key' }, FAST)
+    const note = await sealJson(begun.keys, 'day', 'x')
+    const locked = await boxAgain(begun.box, { server: 'a key' }, PASSWORD, FAST)
+    for (const [box, by] of [[begun.box, { server: 'a key' }], [locked, PASSWORD]] as const) expect(await unsealJson(await openBox(begun.id, box, by), 'day', note)).toBe('x')
+    // What the one opens, the other does not.
+    await expect(openBox(begun.id, begun.box, { password: 'a key' })).rejects.toBeInstanceOf(WrongKey)
+  })
+  it('logs in with something that does not open the diary', async () => {
+    const { lock, box } = await made()
+    const hash = await loginHash(PASSWORD.password, crypto.getRandomValues(new Uint8Array(16)), FAST)
+    expect(hash).toHaveLength(32)
+    await expect(openBox(lock.id, box, { password: pack(hash) })).rejects.toBeInstanceOf(WrongKey)
+  })
+  it('never opens without a password where there is none', async () => {
+    const { lock } = await made()
+    await expect(openWith({ id: lock.id, password: null }, PASSWORD)).rejects.toBeInstanceOf(WrongKey)
   })
   it('takes the same password typed on another keyboard', async () => {
-    const { lock } = await makeLock('caf\u00e9 au lait', newCode(), FAST)
-    await expect(openWith(lock, { password: 'cafe\u0301 au lait' })).resolves.toBeTruthy()
+    const { id, box } = await makeSecret({ password: 'caf\u00e9 au lait' }, FAST)
+    await expect(openBox(id, box, { password: 'cafe\u0301 au lait' })).resolves.toBeTruthy()
   })
   it('hides dates behind names that stay the same', async () => {
     const { keys } = await made()
@@ -60,12 +82,7 @@ describe('the lock', () => {
   })
 })
 
-it('makes codes that are easy to copy by hand', () => {
-  const codes = Array.from({ length: 200 }, newCode)
-  for (const c of codes) expect(c).toMatch(/^([2-9A-HJ-NP-Z]{4}-){5}[2-9A-HJ-NP-Z]{4}$/)
-  expect(new Set(codes).size).toBe(200)
-  expect(tidyCode(' abcd-0o1i ')).toBe('ABCDQQLL')
-})
+it('reads a code from paper, however it is typed', () => expect(tidyCode(' abcd-0o1i ')).toBe('ABCDQQLL'))
 
 it('writes bytes as letters and back', () => {
   const bytes = crypto.getRandomValues(new Uint8Array(65_000))
@@ -77,6 +94,8 @@ it('turns away a locked backup that is damaged', () => {
   const box = { ...sealed, salt: '', rounds: 600_000 }
   const good = { app: 'ink-leaf', version: 2, lock: { id: 'a', password: box, code: box }, days: [{ id: 'd', about: sealed, body: sealed }], photos: [] }
   expect(parseBackup(JSON.stringify(good))).toEqual(good)
+  const { code: _, ...withoutCode } = good.lock
+  expect(parseBackup(JSON.stringify({ ...good, lock: withoutCode })).version).toBe(2)
   for (const bad of [{ ...good, lock: undefined }, { ...good, days: [{ id: 'd' }] }, { ...good, lock: { ...good.lock, code: { ...box, rounds: 1e12 } } }])
     expect(() => parseBackup(JSON.stringify(bad))).toThrow()
 })

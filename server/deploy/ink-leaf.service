@@ -1,0 +1,22 @@
+# Keeps the server running, and starts it again after a crash or a restart of the VM.
+[Unit]
+Description=Ink-Leaf server
+After=network-online.target mongod.service
+Wants=network-online.target
+
+[Service]
+User=inkleaf
+WorkingDirectory=/opt/ink-leaf/server
+EnvironmentFile=/etc/ink-leaf.env
+# Only nginx on this same machine can reach it, and only nginx is believed about who is calling.
+ExecStart=/opt/ink-leaf/venv/bin/uvicorn inkleaf.main:build --factory --host 127.0.0.1 --port 8000 --proxy-headers --forwarded-allow-ips 127.0.0.1 --no-server-header
+Restart=always
+RestartSec=3
+NoNewPrivileges=true
+ProtectSystem=strict
+ProtectHome=true
+PrivateTmp=true
+MemoryMax=512M
+
+[Install]
+WantedBy=multi-user.target

@@ -4,6 +4,7 @@ import { PAGE_W, type Day, type Photo, type Stroke } from '../diary/types'
 import { boundsOf, reachOf } from './ink'
 import { InkLine } from './InkLine'
 import { PhotoPiece } from './PhotoPiece'
+import { VoicePiece } from './VoicePiece'
 
 export interface ThingActions {
   movable: boolean
@@ -70,22 +71,25 @@ export const Things = memo(function Things({ day, page, actions }: { day: Day; p
   return (
     <div className="things" style={{ left: -(page % 2) * PAGE_W }}>
       {pair.flatMap((i) =>
-        day.pages[i].photos.map((photo) => (
-          <PhotoPiece
-            key={photo.id}
-            photo={photo}
-            x={acrossX(i, photo.x)}
-            bounds={bounds}
-            readOnly={!actions}
-            movable={!!actions?.movable}
-            typing={!!actions?.typing}
-            selected={selected === photo.id}
-            onSelect={(on) => setSelected(on ? photo.id : null)}
-            onChange={(patch, first) => actions?.onPhoto(photo.id, patch, first)}
-            onDrop={() => actions?.onDrop()}
-            onRemove={() => actions?.onRemove(photo.id)}
-          />
-        )),
+        day.pages[i].photos.map((photo) => {
+          const Piece = photo.voice ? VoicePiece : PhotoPiece
+          return (
+            <Piece
+              key={photo.id}
+              photo={photo}
+              x={acrossX(i, photo.x)}
+              bounds={bounds}
+              readOnly={!actions}
+              movable={!!actions?.movable}
+              typing={!!actions?.typing}
+              selected={selected === photo.id}
+              onSelect={(on) => setSelected(on ? photo.id : null)}
+              onChange={(patch, first) => actions?.onPhoto(photo.id, patch, first)}
+              onDrop={() => actions?.onDrop()}
+              onRemove={() => actions?.onRemove(photo.id)}
+            />
+          )
+        }),
       )}
       <svg className="ink" viewBox="0 0 1080 660" aria-hidden="true">
         {pair.flatMap((i) => day.pages[i].strokes.map((s) => <InkStroke key={s.id} stroke={s} shift={acrossX(i, 0)} />))}

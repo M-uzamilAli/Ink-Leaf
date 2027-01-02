@@ -26,11 +26,11 @@ export interface Gap {
 }
 
 /** Corners of a photo with its border and caption, turned by its tilt. */
-function corners({ x, y, width, ratio, tilt, edge }: Photo) {
+function corners({ x, y, width, ratio, tilt, edge, voice }: Photo) {
   // Without a border, the picture itself is the edge.
   const border = edge === 'bare' ? 10 : 0
   const w = width / 2 - border
-  const h = ((width - 20) * ratio + 46) / 2
+  const h = (voice ? width * ratio : (width - 20) * ratio + 46) / 2
   const sin = Math.sin((tilt * Math.PI) / 180)
   const cos = Math.cos((tilt * Math.PI) / 180)
   return [[-w, border - h], [w, border - h], [w, h], [-w, h]].map(([a, b]) => [x + a * cos - b * sin, y + a * sin + b * cos])
@@ -45,6 +45,28 @@ function reach(shape: number[][], top: number, bottom: number): [number, number]
     for (const y of [top, bottom]) if (y1 < y !== y2 < y) xs.push(x1 + ((x2 - x1) * (y - y1)) / (y2 - y1))
   })
   return xs.length ? [Math.min(...xs), Math.max(...xs)] : null
+}
+
+/** The size of a recording's slip: two lines high. */
+export const SLIP_W = 232
+export const SLIP_H = 60
+
+/** Where a new slip can lie on a page, from this line down: by the right margin, and not on top of something else. */
+export function placeForSlip({ photos }: PageData, row: number) {
+  const last = ROWS - 2
+  const x = LINE_X + LINE_W - SLIP_W / 2
+  const at = (r: number) => TOP + (r + 1) * ROW
+  const free = (r: number) =>
+    !photos.some((p) => {
+      const shape = corners(p)
+      const [xs, ys] = [shape.map(([a]) => a), shape.map(([, b]) => b)]
+      return Math.max(...xs) > x - SLIP_W / 2 && Math.min(...xs) < x + SLIP_W / 2 && Math.max(...ys) > at(r) - SLIP_H / 2 && Math.min(...ys) < at(r) + SLIP_H / 2
+    })
+  const from = Math.min(row, last)
+  // Below the words if there is room, or else as near to them as it can be.
+  for (let r = from; r <= last; r++) if (free(r)) return { x, y: at(r) }
+  for (let r = from; r >= 0; r--) if (free(r)) return { x, y: at(r) }
+  return { x, y: at(last) }
 }
 
 /** What a photo takes from the lines beside it, all cut off at the same place so the words keep a straight edge. */

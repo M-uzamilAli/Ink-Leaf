@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest'
 import { blankPage } from '../diary/day'
 import { written, type Styled } from '../diary/styled'
 import { LINE_W, type PageData, type Photo } from '../diary/types'
-import { flowAround, gapsOn } from './around'
+import { flowAround, gapsOn, placeForSlip, SLIP_H, SLIP_W } from './around'
 
 const photo = (p: Partial<Photo>): Photo => ({ id: 'a', blobId: 'b', x: 270, y: 300, width: 200, ratio: 0.7, tilt: 0, caption: '', ...p })
 const withPhotos = (left: Photo[], right: Photo[] = []): PageData[] => [
@@ -87,5 +87,22 @@ describe('words making room', () => {
   it('gives the same pages when nothing changed', () => {
     const moved = flowAround(texts, [0], room(8))
     expect(flowAround(moved, [0], room(8))).toEqual(moved)
+  })
+})
+
+describe('where a new recording goes', () => {
+  const slip = (at: { x: number; y: number }) => photo({ ...at, width: SLIP_W, ratio: SLIP_H / SLIP_W, tilt: -0.8, voice: { seconds: 1, wave: [] } })
+  const page = (...photos: Photo[]): PageData => ({ ...blankPage(), photos })
+  it('takes two whole lines and leaves room to write beside it', () => {
+    expect(solid([page(slip(placeForSlip(page(), 3)))], 0)).toMatchObject([{ side: 'right', row: 3, rows: 2 }])
+  })
+  it('goes below one that is already there', () => {
+    const first = slip(placeForSlip(page(), 0))
+    expect(placeForSlip(page(first), 0).y - first.y).toBe(66)
+  })
+  it('stays on the page, and looks upwards when the end is taken', () => {
+    const last = placeForSlip(page(), 40)
+    expect(last.y + SLIP_H / 2).toBeLessThan(620)
+    expect(placeForSlip(page(slip(last)), 40).y).toBe(last.y - 66)
   })
 })

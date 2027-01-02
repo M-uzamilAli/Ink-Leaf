@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { blankDay, isBlankDay, todayKey } from './day'
-import { heldKeys, onDayChangedElsewhere, readDates, readDay, writeDay, writeMark } from './store'
+import { mergeDays } from './merge'
+import { heldKeys, onDayChangedElsewhere, onMarkArrived, readDates, readDay, readMark, writeDay, writeMark } from './store'
 import type { Bookmark, CoverKey, Day, Glow, HandKey, Haste, InkKey, Nib, Rubber, TextSize } from './types'
 
 export interface Prefs {
@@ -21,6 +22,8 @@ export interface Prefs {
   bookmark: Bookmark | null
   /** The first year written in, for the cover of a locked diary. */
   since: string | null
+  /** The last day this browser was asked for an email address. */
+  asked?: string
 }
 
 const PREFS = 'ink-leaf-prefs'
@@ -47,18 +50,36 @@ export function useDiary(prepare: (day: Day) => Day) {
   const pending = useRef<Day | null>(null)
   const timer = useRef(0)
 
-  const setPrefs = useCallback((patch: Partial<Prefs>) => {
+  /** Takes over a choice without passing it on to other devices. */
+  const takePrefs = useCallback((patch: Partial<Prefs>) => {
     prefsRef.current = { ...prefsRef.current, ...patch }
     setPrefsState(prefsRef.current)
-    // The bookmark of a locked diary names a date, so it is kept with the writing instead.
-    const locked = !!heldKeys()
-    if (locked && patch.bookmark !== undefined) void writeMark(patch.bookmark).catch(() => undefined)
     try {
-      localStorage.setItem(PREFS, JSON.stringify(locked ? { ...prefsRef.current, bookmark: null } : prefsRef.current))
+      // The bookmark of a locked diary names a date, so it is kept with the writing instead.
+      localStorage.setItem(PREFS, JSON.stringify(heldKeys() ? { ...prefsRef.current, bookmark: null } : prefsRef.current))
     } catch {
       // The choice still applies until the diary is closed.
     }
   }, [])
+
+  const setPrefs = useCallback(
+    (patch: Partial<Prefs>) => {
+      takePrefs(patch)
+      if (!heldKeys()) return
+      if (patch.bookmark !== undefined) void writeMark('bookmark', patch.bookmark).catch(() => undefined)
+      const { name, title, cover } = prefsRef.current
+      if (name !== null && ['name', 'title', 'cover'].some((key) => key in patch)) void writeMark('cover', { name, title, cover }).catch(() => undefined)
+    },
+    [takePrefs],
+  )
+
+  /** Takes over what the diary itself says about its bookmark and cover. Tells it, where it does not know yet. */
+  const settlePrefs = useCallback(async () => {
+    const [bookmark, cover] = [await readMark('bookmark'), await readMark('cover')]
+    const now = prefsRef.current
+    takePrefs({ ...(bookmark ? { bookmark } : {}), ...cover })
+    setPrefs({ ...(!bookmark && now.bookmark ? { bookmark: now.bookmark } : {}), ...(!cover && now.name !== null ? { name: now.name } : {}) })
+  }, [setPrefs, takePrefs])
 
   const show = useCallback((next: Day) => {
     current.current = next
@@ -113,16 +134,25 @@ export function useDiary(prepare: (day: Day) => Day) {
     window.addEventListener('pagehide', leave)
     const stop = onDayChangedElsewhere(async (date) => {
       await refreshDates()
-      if (date !== current.current.date || pending.current) return
+      if (date !== current.current.date) return
       const fresh = await load(date)
-      if (date === current.current.date && !pending.current) show(fresh)
+      if (date !== current.current.date) return
+      // Something is just being written here as well. Both are kept.
+      if (pending.current) edit((now) => mergeDays(now, fresh))
+      else show(fresh)
+    })
+    const stopMarks = onMarkArrived(async (name) => {
+      const mark = await readMark(name).catch(() => null)
+      if (name === 'bookmark') takePrefs({ bookmark: mark as Bookmark | null })
+      else if (mark) takePrefs(mark as Pick<Prefs, 'title' | 'cover'>)
     })
     return () => {
+      stopMarks()
       document.removeEventListener('visibilitychange', leave)
       window.removeEventListener('pagehide', leave)
       stop()
     }
-  }, [flush, load, refreshDates, show])
+  }, [edit, flush, load, refreshDates, show, takePrefs])
 
-  return { day, current, dates, saveState, prefs, setPrefs, show, load, edit, flush, refreshDates }
+  return { day, current, dates, saveState, prefs, prefsNow: prefsRef, setPrefs, settlePrefs, show, load, edit, flush, refreshDates }
 }

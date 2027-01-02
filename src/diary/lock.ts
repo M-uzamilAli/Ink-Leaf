@@ -1,8 +1,9 @@
 /**
  * The lock on the diary.
  *
- * Everything written is sealed with one secret, made at random. The secret itself is kept only in two small boxes:
- * one opens with the password, the other with the recovery code. Neither of those is ever stored, and nor is the secret.
+ * Everything written is sealed with one secret, made at random. The secret itself is kept only in small boxes: one
+ * opens with the password, another with a key the server lends to whoever has the code it sent by email. The password
+ * is never stored or sent, and nor is the secret.
  */
 
 type Bytes = Uint8Array<ArrayBuffer>
@@ -13,7 +14,7 @@ export interface Sealed {
   data: Bytes
 }
 
-/** The diary's secret, shut away behind a password or a code. */
+/** The diary's secret, shut away behind a password, a code or the server's key. */
 export interface Box extends Sealed {
   salt: Bytes
   /** How many times the password is worked over. Makes guessing slow. */
@@ -22,8 +23,12 @@ export interface Box extends Sealed {
 
 export interface Lock {
   id: string
-  password: Box
-  code: Box
+  /** Null while the account has no password. This browser then keeps the keys, and the diary opens by itself. */
+  password: Box | null
+  /** From before there were accounts: opens with a code that was written on paper. */
+  code?: Box
+  /** The account this diary is kept in. */
+  email?: string
 }
 
 /** What an open diary holds in memory. The browser will use these keys, but never show them. */
@@ -48,10 +53,6 @@ const random = (size: number): Bytes => crypto.getRandomValues(new Uint8Array(si
 /** The same letters can be typed in more than one way, depending on the keyboard. */
 const fromPassword = (password: string) => password.normalize('NFKC')
 
-// No letters that are easily mistaken for each other on paper.
-const LETTERS = '23456789ABCDEFGHJKLMNPQRSTUVWXYZ'
-/** Six groups of four letters, far too many to guess. */
-export const newCode = () => [...random(24)].map((n) => LETTERS[n % 32]).join('').replace(/.{4}(?=.)/g, '$&-')
 /** A code read from paper: spaces, dashes and small letters make no difference. */
 export const tidyCode = (code: string) => code.toUpperCase().replace(/[^A-Z0-9]/g, '').replace(/[O0]/g, 'Q').replace(/[I1]/g, 'L')
 const fromCode = (code: string) => `code:${tidyCode(code)}`
@@ -86,33 +87,43 @@ async function keysFrom(id: string, secret: Bytes): Promise<Keys> {
   return { id, seal, name }
 }
 
-export async function makeLock(password: string, code: string, rounds = ROUNDS): Promise<{ lock: Lock; keys: Keys }> {
-  const secret = random(32)
+export type Opener = { password: string } | { code: string } | { server: string }
+const wordsOf = (by: Opener) => ('password' in by ? fromPassword(by.password) : 'code' in by ? fromCode(by.code) : `server:${by.server}`)
+
+/** The start of a sealed diary: a new secret, and a first box around it. */
+export async function makeSecret(by: Opener, rounds = ROUNDS): Promise<{ id: string; box: Box; keys: Keys }> {
   const id = crypto.randomUUID()
-  const [byPassword, byCode] = await Promise.all([shut(secret, fromPassword(password), rounds), shut(secret, fromCode(code), rounds)])
-  const lock = { id, password: byPassword, code: byCode }
-  // Nothing is locked until both ways back in are known to work.
-  const [keys] = await Promise.all([openWith(lock, { password }), openWith(lock, { code })])
-  return { lock, keys }
+  const box = await shut(random(32), wordsOf(by), rounds)
+  // Nothing is sealed until the way back in is known to work.
+  return { id, box, keys: await openBox(id, box, by) }
 }
 
-export type Opener = { password: string } | { code: string }
-
-const secretOf = (lock: Lock, by: Opener) =>
-  'password' in by ? unshut(lock.password, fromPassword(by.password)) : unshut(lock.code, fromCode(by.code))
-
 /** Throws WrongKey when it does not fit. */
-export const openWith = async (lock: Lock, by: Opener) => keysFrom(lock.id, await secretOf(lock, by))
+export const openBox = async (id: string, box: Box, by: Opener) => keysFrom(id, await unshut(box, wordsOf(by)))
 
-/** A new password or a new code for the same diary. What is written stays sealed as it is. */
-export async function withNew(lock: Lock, by: Opener, next: Opener, rounds = ROUNDS): Promise<Lock> {
-  const secret = await secretOf(lock, by)
-  const changed: Lock =
-    'password' in next
-      ? { ...lock, password: await shut(secret, fromPassword(next.password), rounds) }
-      : { ...lock, code: await shut(secret, fromCode(next.code), rounds) }
-  await openWith(changed, next)
-  return changed
+/** Another box around the same secret. What is written stays sealed as it is. */
+export async function boxAgain(box: Box, by: Opener, next: Opener, rounds = ROUNDS): Promise<Box> {
+  const made = await shut(await unshut(box, wordsOf(by)), wordsOf(next), rounds)
+  await unshut(made, wordsOf(next))
+  return made
+}
+
+/** The box in this browser that these words should open. */
+export function boxFor(lock: Lock, by: Opener): Box {
+  const box = 'password' in by ? lock.password : 'code' in by ? lock.code : null
+  if (!box) throw new WrongKey()
+  return box
+}
+export const openWith = async (lock: Lock, by: Opener) => openBox(lock.id, boxFor(lock, by), by)
+
+/** What the server gets to see instead of the password. With a salt of its own, it says nothing about what opens the box. */
+export async function loginHash(password: string, salt: Bytes, rounds: number): Promise<Bytes> {
+  const base = await crypto.subtle.importKey('raw', utf8(fromPassword(password)), 'PBKDF2', false, ['deriveBits'])
+  return new Uint8Array(await crypto.subtle.deriveBits({ name: 'PBKDF2', hash: 'SHA-256', salt, iterations: rounds }, base, 256))
+}
+export async function newLogin(password: string, rounds = ROUNDS) {
+  const salt = random(16)
+  return { salt, rounds, proof: await loginHash(password, salt, rounds) }
 }
 
 /** `place` ties it to where it belongs, so it cannot be passed off as something else. */

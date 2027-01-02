@@ -1,0 +1,199 @@
+import jwt
+import pytest
+from conftest import LOCK_ID, NEW, ORIGIN, RIGHT, WRONG, World, b64, way
+
+AMNA, BILAL = "amna@mail.example", "bilal@mail.example"
+
+
+def login(client, email=AMNA, proof=RIGHT):
+    return client.post("/api/login", json={"email": email, "proof": b64(proof)})
+
+
+def test_an_account_begins_with_a_confirmed_address_and_is_sealed_from_the_start(world: World):
+    one = world.begun(AMNA)
+    begun = one.get("/api/me").json()
+    assert begun["server"]["box"] is None and begun["password"] is None and begun["lock_id"] is None
+    # No password before there is something for it to open.
+    assert one.put("/api/me/password", json={"password": way(RIGHT)}).status_code == 409
+    box = way(RIGHT)["box"]
+    made = one.put("/api/me/box", json={"lock_id": LOCK_ID, "box": box}).json()
+    assert made == {"email": AMNA, "lock_id": LOCK_ID, "password": None, "server": {"key": begun["server"]["key"], "box": box}}
+    # The same browser gets the same key and box every time. Another one gets nothing.
+    assert one.get("/api/me").json() == made
+    assert world.device().get("/api/me").status_code == 401
+    # The secret is shut away once. A second box would leave everything sealed before it closed for good.
+    assert one.put("/api/me/box", json={"lock_id": LOCK_ID, "box": way(RIGHT)["box"]}).status_code == 409
+    assert world.begun(BILAL).get("/api/me").json()["server"]["key"] != begun["server"]["key"]
+
+
+def test_nothing_is_kept_for_someone_without_an_account(world: World):
+    world.code(AMNA)
+    assert world.db.users.count_documents({}) == 0
+    put = world.device().put("/api/things/" + "a" * 32, content=b"s" * 40, headers={"X-Kind": "day", "X-About": b64(b"a" * 30), "If-None-Match": "*"})
+    assert put.status_code == 401 and world.db.things.count_documents({}) == 0
+
+
+def test_with_a_password_the_server_keeps_its_key_to_itself(world: World):
+    one, two = world.member(AMNA), world.device()
+    before = one.get("/api/me").json()
+    two.cookies = one.cookies
+    new = {"password": way(RIGHT)}
+    after = one.put("/api/me/password", json=new).json()
+    assert after == {"email": AMNA, "lock_id": LOCK_ID, "password": new["password"]["box"], "server": None}
+    assert before["server"]["key"] not in one.get("/api/me").text
+    # Cookies from before the password are worth nothing.
+    assert two.get("/api/me").status_code == 401
+    # And the cookie alone cannot replace it.
+    assert one.put("/api/me/password", json=new).status_code == 401
+    assert login(world.device()).json() == after
+
+
+def test_taking_the_password_off_again(world: World):
+    one = world.locked(AMNA)
+    for wrong in ({}, {"proof": b64(WRONG)}):
+        assert one.post("/api/me/password/delete", json=wrong).status_code == 401
+    off = one.post("/api/me/password/delete", json={"proof": b64(RIGHT)}).json()
+    assert off["password"] is None and off["server"]["box"] and off["email"] == AMNA
+    assert login(world.device()).status_code == 401
+
+
+def test_the_cookie_is_out_of_reach_of_scripts(world: World):
+    said = world.member().get("/api/me").headers["set-cookie"]
+    for part in ("__Host-ink-leaf=", "HttpOnly", "Secure", "SameSite=strict", "Path=/", "Max-Age=2592000"):
+        assert part in said
+
+
+def test_the_database_alone_holds_nothing_that_opens_a_diary(world: World):
+    key = world.member(AMNA).get("/api/me").json()["server"]["key"]
+    world.locked(BILAL)
+    kept = list(world.db.users.find({}))
+    assert key not in str(kept)
+    assert RIGHT not in kept[1]["login"].values()
+
+
+def test_unknown_addresses_look_just_like_known_ones(world: World):
+    world.locked(AMNA)
+    world.member(BILAL)
+    device = world.device()
+    for email in ("nobody@mail.example", BILAL):
+        a, b = (device.post("/api/login/salt", json={"email": email}).json() for _ in range(2))
+        assert a == b and a["rounds"] == 600_000 and len(a["salt"]) == 24
+    said = [login(device, email, WRONG) for email in (AMNA, BILAL, "nobody@mail.example")]
+    assert {(r.status_code, r.text) for r in said} == {(401, '{"detail":"That does not match."}')}
+
+
+@pytest.mark.parametrize("how", ["other secret", "none", "too old", "no cookie"])
+def test_a_forged_cookie_is_refused(world: World, how: str):
+    world.member()
+    note = {"sub": str(world.db.users.find_one({})["_id"]), "ver": 1, "exp": 1 if how == "too old" else 4_000_000_000}
+    token = {
+        "other secret": lambda: jwt.encode(note, "x" * 40, "HS256"),
+        "none": lambda: jwt.encode(note, None, "none"),
+        "too old": lambda: jwt.encode(note, "t" * 40, "HS256"),
+        "no cookie": lambda: "",
+    }[how]()
+    assert world.device().get("/api/me", headers={"Cookie": f"__Host-ink-leaf={token}"}).status_code == 401
+
+
+def test_changing_the_password_signs_every_other_device_out(world: World):
+    one, two = world.locked(AMNA), world.device()
+    login(two)
+    before, new = one.get("/api/me").json(), way(NEW)
+    assert one.put("/api/me/password", json={"proof": b64(WRONG), "password": new}).status_code == 401
+    after = one.put("/api/me/password", json={"proof": b64(RIGHT), "password": new}).json()
+    assert after == {**before, "password": new["box"]}
+    assert one.get("/api/me").status_code == 200 and two.get("/api/me").status_code == 401
+    assert login(two).status_code == 401 and login(two, proof=NEW).status_code == 200
+
+
+def test_logging_out_here_and_everywhere(world: World):
+    one, two = world.locked(AMNA), world.device()
+    login(two)
+    one.post("/api/logout")
+    assert one.get("/api/me").status_code == 401 and two.get("/api/me").status_code == 200
+    login(one)
+    two.post("/api/logout/everywhere")
+    assert one.get("/api/me").status_code == 401 and two.get("/api/me").status_code == 401
+
+
+def test_deleting_an_account_takes_its_diary_along_and_nobody_elses(world: World):
+    amna, bilal, guest = world.locked(AMNA), world.locked(BILAL), world.member()
+    for who in (amna, bilal, guest):
+        put = who.put("/api/things/" + "a" * 32, content=b"s" * 40, headers={"X-Kind": "day", "X-About": b64(b"a" * 30), "If-None-Match": "*"})
+        assert put.status_code == 200
+    assert amna.post("/api/me/delete", json={}).status_code == 401 and amna.post("/api/me/delete", json={"proof": b64(WRONG)}).status_code == 401
+    assert amna.post("/api/me/delete", json={"proof": b64(RIGHT)}).status_code == 204
+    assert guest.post("/api/me/delete", json={}).status_code == 204
+    assert amna.get("/api/me").status_code == 401 and login(amna).status_code == 401
+    assert world.db.things.count_documents({}) == 1 and len(bilal.get("/api/things").json()) == 1
+
+
+def test_guessing_is_slowed_down_from_one_place_and_from_many(world: World):
+    world.locked(AMNA)
+    world.locked(BILAL)
+    one = world.device()
+    assert [login(one, proof=WRONG).status_code for _ in range(21)] == [401] * 20 + [429]
+    assert int(login(one).headers["Retry-After"]) > 0
+    # Somewhere else is still welcome, until there have been 30 guesses at this address from anywhere.
+    many = [login(world.device(f"10.1.0.{n}"), proof=WRONG).status_code for n in range(11)]
+    assert many == [401] * 10 + [429]
+    assert login(world.device("10.2.0.1"), BILAL).status_code == 200
+
+
+def test_getting_it_right_clears_the_guesses(world: World):
+    world.locked(AMNA)
+    for n in range(4):
+        device = world.device(f"10.1.0.{n}")
+        assert [login(device, proof=WRONG).status_code for _ in range(9)] == [401] * 9
+        assert login(device).status_code == 200
+
+
+def test_new_accounts_can_be_closed(world: World, monkeypatch: pytest.MonkeyPatch):
+    from inkleaf.settings import settings
+
+    world.member(AMNA)
+    late = world.code(BILAL)
+    monkeypatch.setenv("OPEN_SIGNUP", "false")
+    settings.cache_clear()
+    letters = len(world.post.letters)
+    # Nobody can tell from the answer, but only someone with an account gets a letter.
+    assert {world.device().post("/api/email", json={"email": who}).status_code for who in (AMNA, "nobody@mail.example")} == {202}
+    assert [m["To"] for m in world.post.letters[letters:]] == [AMNA]
+    assert world.device().post("/api/email/open", json={"email": BILAL, "code": late}).status_code == 403
+
+
+def test_a_wrong_shape_is_refused_without_repeating_what_was_sent(world: World):
+    one, good = world.member(AMNA), way(RIGHT)
+    for wrong in (
+        {**good, "extra": 1},
+        {"login": good["login"], "box": {**good["box"], "rounds": 1000}},
+        {"login": {**good["login"], "proof": "my real password"}, "box": good["box"]},
+        {"login": {**good["login"], "salt": good["box"]["salt"]}, "box": good["box"]},
+    ):
+        said = one.put("/api/me/password", json={"password": wrong})
+        assert said.status_code == 422 and "my real password" not in said.text
+    assert one.post("/api/login/salt", json={"email": {"$ne": None}}).status_code == 422
+
+
+def test_other_websites_are_turned_away(world: World):
+    one = world.member()
+    assert one.post("/api/logout/everywhere", headers={"Origin": "https://evil.example"}).status_code == 403
+    assert one.get("/api/me").status_code == 200
+    assert "access-control-allow-origin" not in one.get("/api/me", headers={"Origin": "https://evil.example"}).headers
+    assert one.get("/api/me").headers["access-control-allow-origin"] == ORIGIN
+
+
+@pytest.mark.parametrize("wrong", [
+    {"JWT_SECRET": "short-one"}, {"RECOVERY_KEY": "short-one"}, {"RECOVERY_KEY": "t" * 40}, {"MAIL_FROM": ""}, {"SMTP_USER": "me"},
+])
+def test_it_will_not_start_with_settings_that_are_not_safe(monkeypatch: pytest.MonkeyPatch, post, wrong: dict):
+    from inkleaf.settings import Settings
+
+    for key, value in {"JWT_SECRET": "t" * 40, "ORIGINS": ORIGIN}.items():
+        monkeypatch.setenv(key, value)
+    Settings()  # type: ignore[call-arg]
+    for key, value in wrong.items():
+        monkeypatch.setenv(key, value)
+    with pytest.raises(ValueError) as said:
+        Settings()  # type: ignore[call-arg]
+    assert "short-one" not in str(said.value) and "t" * 40 not in str(said.value)

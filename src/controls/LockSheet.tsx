@@ -1,10 +1,10 @@
 import { useRef, useState, type FormEvent, type ReactNode } from 'react'
-import { MIN_PASSWORD, makeLock, newCode, openWith, tidyCode, withNew, WrongKey, type Keys, type Lock, type Opener } from '../diary/lock'
-import { changeLock, eraseDiary, lockDiary, unlockDiary } from '../diary/store'
+import { boxAgain, boxFor, MIN_PASSWORD, openWith, WrongKey, type Keys, type Lock, type Opener } from '../diary/lock'
+import { changeLock, eraseDiary, unlockDiary } from '../diary/store'
 import { Sheet } from './Sheet'
 
-/** Putting the lock on, changing the password, getting a new code, taking the lock off, and getting back in without the password. */
-export type LockTask = 'on' | 'password' | 'code' | 'off' | 'forgot'
+/** For a diary that was locked before there were accounts: changing the password, taking the lock off, and getting in with the code on paper. */
+export type LockTask = 'password' | 'off' | 'forgot'
 
 interface Props {
   task: LockTask
@@ -12,7 +12,7 @@ interface Props {
   lock: Lock | null
   /** Saves what is still being written. */
   before: () => Promise<boolean>
-  /** The lock was put on, changed or taken off. */
+  /** The lock was changed or taken off. */
   onLock: (lock: Lock | null) => void
   /** The code fitted, and a new password was chosen. */
   onRecovered: (lock: Lock, keys: Keys) => void
@@ -21,27 +21,36 @@ interface Props {
 }
 
 const TITLES: Record<LockTask, string> = {
-  on: 'Lock your diary',
   password: 'Change the password',
-  code: 'New recovery code',
   off: 'Turn off the lock',
   forgot: 'Forgot your password',
 }
-type Step = 'ask' | 'choose' | 'code' | 'busy' | 'done' | 'erase'
+type Step = 'ask' | 'choose' | 'busy' | 'done' | 'erase'
 
-function Field({ label, problem, secret, ...input }: { label: string; problem?: string; secret?: boolean; value: string; onChange: (v: string) => void; autoFocus?: boolean; hint?: ReactNode }) {
-  const { value, onChange, autoFocus, hint } = input
+interface FieldProps {
+  label: string
+  problem?: string
+  secret?: boolean
+  value: string
+  onChange: (v: string) => void
+  autoFocus?: boolean
+  hint?: ReactNode
+  type?: 'email'
+  /** What a password manager may fill in. */
+  fill?: string
+}
+export function Field({ label, problem, secret, value, onChange, autoFocus, hint, type, fill = 'off' }: FieldProps) {
   return (
     <label>
       {label}
       {hint}
       <input
-        type={secret ? 'password' : 'text'}
+        type={secret ? 'password' : (type ?? 'text')}
         value={value}
         onChange={(e) => onChange(e.target.value)}
         aria-invalid={!!problem}
         autoFocus={autoFocus}
-        autoComplete="off"
+        autoComplete={fill}
         autoCapitalize="off"
         autoCorrect="off"
         spellCheck={false}
@@ -54,12 +63,11 @@ function Field({ label, problem, secret, ...input }: { label: string; problem?: 
 }
 
 export function LockSheet({ task, lock, before, onLock, onRecovered, onErased, onClose }: Props) {
-  const [step, setStep] = useState<Step>(task === 'on' ? 'choose' : 'ask')
+  const [step, setStep] = useState<Step>('ask')
   const [now, setNow] = useState('')
   const [next, setNext] = useState('')
   const [again, setAgain] = useState('')
   const [shown, setShown] = useState(false)
-  const [code] = useState(newCode)
   const [proof, setProof] = useState('')
   const [problem, setProblem] = useState<{ at: string; text: string } | null>(null)
   const [done, setDone] = useState<[number, number] | null>(null)
@@ -99,7 +107,6 @@ export function LockSheet({ task, lock, before, onLock, onRecovered, onErased, o
       if (!now) return setProblem({ at: 'now', text: task === 'forgot' ? 'Type your code first.' : 'Type your password first.' })
       await openWith(lock!, by)
       if (task === 'password' || task === 'forgot') return 'choose'
-      if (task === 'code') return 'code'
       setStep('busy')
       if (!(await before())) throw new Error('Not saved')
       await unlockDiary((n, all) => setDone([n, all]))
@@ -114,9 +121,8 @@ export function LockSheet({ task, lock, before, onLock, onRecovered, onErased, o
     async () => {
       if ([...next].length < MIN_PASSWORD) return setProblem({ at: 'next', text: `Use at least ${MIN_PASSWORD} letters or numbers.` })
       if (next !== again) return setProblem({ at: 'again', text: 'The two are not the same.' })
-      if (task === 'on') return 'code'
       setStep('busy')
-      const changed = await withNew(lock!, by, { password: next })
+      const changed = { ...lock!, password: await boxAgain(boxFor(lock!, by), by, { password: next }) }
       const keys = await openWith(changed, { password: next })
       await changeLock(lock!, changed)
       if (task === 'forgot') return onRecovered(changed, keys)
@@ -124,26 +130,6 @@ export function LockSheet({ task, lock, before, onLock, onRecovered, onErased, o
       return 'done'
     },
     'The password could not be changed. The old one still works.',
-  )
-
-  const keep = run(
-    'code',
-    async () => {
-      if (tidyCode(proof) !== tidyCode(code).slice(-4)) return setProblem({ at: 'proof', text: 'That is not the end of this code.' })
-      setStep('busy')
-      if (task === 'code') {
-        const changed = await withNew(lock!, by, { code })
-        await changeLock(lock!, changed)
-        onLock(changed)
-        return 'done'
-      }
-      if (!(await before())) throw new Error('Not saved')
-      const made = await makeLock(next, code)
-      await lockDiary(made.lock, made.keys, (n, all) => setDone([n, all]))
-      onLock(made.lock)
-      return 'done'
-    },
-    task === 'on' ? 'The lock could not be put on. Your diary is just as it was, and not locked.' : 'The code could not be changed. The old one still works.',
   )
 
   const erase = run(
@@ -174,7 +160,6 @@ export function LockSheet({ task, lock, before, onLock, onRecovered, onErased, o
         <form className="slip" onSubmit={(e) => void ask(e)}>
           {task === 'forgot' ? <p>Type the recovery code you wrote on paper when you locked this diary. Then you can choose a new password.</p> : null}
           {task === 'off' ? <p>Anyone using this browser will be able to read your diary again.</p> : null}
-          {task === 'code' ? <p>The code you have now will stop working.</p> : null}
           <Field
             key="now"
             label={task === 'forgot' ? 'Recovery code' : task === 'password' ? 'The password you have now' : 'Password'}
@@ -204,10 +189,9 @@ export function LockSheet({ task, lock, before, onLock, onRecovered, onErased, o
         </form>
       ) : step === 'choose' ? (
         <form className="slip" onSubmit={(e) => void choose(e)}>
-          {task === 'on' ? <p>Your words, drawings and photos will be scrambled. Only your password can make them readable again.</p> : null}
           <Field
             key="next"
-            label={task === 'on' ? 'Password' : 'New password'}
+            label="New password"
             hint={<span className="note">Three or four words together are easy to remember and hard to guess.</span>}
             secret={!shown}
             value={next}
@@ -219,27 +203,12 @@ export function LockSheet({ task, lock, before, onLock, onRecovered, onErased, o
           {show}
           {general}
           <div className="actions">
-            <button className="main">{task === 'on' ? 'Next' : 'Save the new password'}</button>
-          </div>
-        </form>
-      ) : step === 'code' ? (
-        <form className="slip" onSubmit={(e) => void keep(e)}>
-          <p>This code is your spare key. Write it on paper and keep it away from this computer. It is shown only now.</p>
-          <div className="code" aria-label="Recovery code">
-            {code.split('-').map((part, i) => (
-              <span key={i}>{part}</span>
-            ))}
-          </div>
-          <p className="note">Without the password and this code, nobody can open your diary. Not even the person who made this app.</p>
-          <Field key="proof" label="Type the last four from your paper" value={proof} onChange={typed(setProof)} problem={wrong('proof')} />
-          {general}
-          <div className="actions">
-            <button className="main">{task === 'on' ? 'Lock my diary' : 'Use this code'}</button>
+            <button className="main">Save the new password</button>
           </div>
         </form>
       ) : step === 'busy' ? (
         <div className="slip" role="status">
-          <p>{task === 'on' ? 'Locking your diary. Keep this window open.' : task === 'off' ? 'Taking the lock off. Keep this window open.' : 'One moment.'}</p>
+          <p>{task === 'off' ? 'Taking the lock off. Keep this window open.' : 'One moment.'}</p>
           <progress value={done?.[0]} max={done?.[1]} />
         </div>
       ) : step === 'erase' ? (
@@ -257,14 +226,7 @@ export function LockSheet({ task, lock, before, onLock, onRecovered, onErased, o
         </form>
       ) : (
         <div className="slip">
-          {task === 'on' ? (
-            <>
-              <p>Your diary is locked. It asks for the password when you close it, reload the page, or leave it alone for five minutes.</p>
-              <p>Backups you saved before today are not locked. Delete those files, and save a new one.</p>
-            </>
-          ) : (
-            <p>{task === 'off' ? 'The lock is off.' : task === 'code' ? 'The new code works from now on. Throw the old one away.' : 'The new password works from now on.'}</p>
-          )}
+          <p>{task === 'off' ? 'The lock is off.' : 'The new password works from now on.'}</p>
           <div className="actions">
             <button className="main" onClick={onClose} autoFocus>
               Done
