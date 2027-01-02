@@ -2,7 +2,7 @@
 The server's own way into a diary.
 
 Every diary is sealed with a secret of its own. Until someone chooses a password there is nothing of theirs to shut that
-secret away with, so the server lends them a key. The box it opens stays when a password comes: then it is what a code
+secret away with, so the server lends them a key once their address is confirmed. The box it opens stays when a password comes: then it is what a code
 by email opens, and the cookie alone no longer gets it.
 
 The key is made from RECOVERY_KEY, which is in the server's settings and not in MongoDB. A stolen database opens

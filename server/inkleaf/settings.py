@@ -24,7 +24,7 @@ class Settings(BaseSettings):
     # How much one person may store.
     quota_mb: int = Field(500, ge=1)
 
-    # For codes by email. Without a host nobody can confirm an address, and so nobody can set a password.
+    # For codes by email. Without a host nobody can make an account.
     smtp_host: str = ""
     smtp_port: int = 587
     smtp_user: str = ""

@@ -1454,6 +1454,60 @@ main {
   bottom: 88px;
 }
 
+/* Says what should not wait, and lets you go on writing. */
+.strip {
+  position: fixed;
+  z-index: 9;
+  left: 50%;
+  bottom: 16px;
+  translate: -50% 0;
+  width: max-content;
+  max-width: calc(100vw - 32px);
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 16px;
+  padding: 8px 8px 8px 20px;
+  border-radius: 12px;
+  background: var(--paper);
+  color: var(--ink);
+  border: 2px solid var(--cover);
+  box-shadow: 0 4px 14px rgb(60 20 10 / 0.3);
+  animation: come-up 0.14s ease-out;
+}
+.strip p {
+  margin: 0;
+}
+.strip div {
+  display: flex;
+  gap: 4px;
+}
+.strip ~ .notice {
+  bottom: 96px;
+}
+/* Under the tools, as far as there is room. */
+@media (max-width: 559px) {
+  .strip {
+    bottom: 6px;
+    width: calc(100vw - 16px);
+    max-width: none;
+    gap: 0;
+    padding: 6px 6px 6px 16px;
+    font-size: 15px;
+  }
+  .strip div {
+    margin-left: auto;
+  }
+  .strip ~ .notice {
+    bottom: 124px;
+  }
+}
+.address {
+  overflow-wrap: anywhere;
+  user-select: text;
+}
+
 /* Ribbon and page corners */
 /* The last page is plain paper, without lines to write on. */
 .end {
@@ -1914,6 +1968,14 @@ main {
 }
 .to-credits:focus-visible {
   outline: 2px solid var(--paper);
+}
+.cover-front .to-mine {
+  top: 500px;
+  bottom: auto;
+}
+.is-single .cover-front .to-mine {
+  top: 522px;
+  font-size: 24px;
 }
 /* A paper label, glued to the cloth. */
 .nameplate {
@@ -2807,18 +2869,6 @@ p.nameplate {
   width: 100%;
   height: 8px;
   accent-color: var(--ribbon);
-}
-.code {
-  display: grid;
-  grid-template-columns: repeat(3, auto);
-  justify-content: center;
-  gap: 8px 24px;
-  padding: 16px;
-  font: 700 25px/33px Consolas, 'Courier New', monospace;
-  letter-spacing: 2px;
-  border: 1.5px dashed var(--ribbon);
-  border-radius: 8px;
-  user-select: text;
 }
 .slip .danger {
   background: var(--ribbon);

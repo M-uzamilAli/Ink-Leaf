@@ -1,9 +1,11 @@
-import { ChevronRight, Download, Lock, Upload } from 'lucide-react'
+import { ChevronRight, Download, Upload } from 'lucide-react'
 import { useRef, useState } from 'react'
 import { parseBackup, restoreBackup, saveBackup, unlockBackup, type LockedBackup } from '../diary/backup'
 import { useFolder } from '../diary/folder'
-import { canLock, WrongKey } from '../diary/lock'
+import { WrongKey, type Lock as DiaryLock } from '../diary/lock'
+import { useStatus } from '../account/status'
 import type { CoverKey, HandKey, Haste } from '../diary/types'
+import type { AccountTask } from './AccountSheet'
 import type { LockTask } from './LockSheet'
 import { Sheet } from './Sheet'
 
@@ -28,8 +30,11 @@ interface Props {
   onSound: (on: boolean) => void
   beforeBackup: () => Promise<boolean>
   onRestored: () => void
-  locked: boolean
+  lock: DiaryLock | null
+  /** There is a server, and this diary is not on it yet. */
+  mayAdd: boolean
   onLock: (task: LockTask) => void
+  onAccount: (task: AccountTask) => void
   name: string
   /** Goes to the page where it is changed. */
   onName: () => void
@@ -39,7 +44,7 @@ interface Props {
 
 const days = (n: number) => `${n} ${n === 1 ? 'day' : 'days'}`
 
-export function Settings({ cover, onCover, hand, haste, onHaste, sound, onSound, beforeBackup, onRestored, locked, onLock, name, onName, onAbout, onClose }: Props) {
+export function Settings({ cover, onCover, hand, haste, onHaste, sound, onSound, beforeBackup, onRestored, lock, mayAdd, onLock, onAccount, name, onName, onAbout, onClose }: Props) {
   const file = useRef<HTMLInputElement>(null)
   const [message, setMessage] = useState('')
   const [busy, setBusy] = useState(false)
@@ -47,6 +52,8 @@ export function Settings({ cover, onCover, hand, haste, onHaste, sound, onSound,
   const [asking, setAsking] = useState<LockedBackup | null>(null)
   const [words, setWords] = useState('')
   const folder = useFolder()
+  const status = useStatus()
+  const out = status.signedIn === false
 
   const run = async (work: () => Promise<string>, failed: string) => {
     setBusy(true)
@@ -113,29 +120,63 @@ export function Settings({ cover, onCover, hand, haste, onHaste, sound, onSound,
           Pages, photos, erasing and closing the diary
         </label>
       </fieldset>
-      {canLock() ? (
-        <section aria-labelledby="lock">
-          <h3 id="lock">Lock</h3>
-          <p className="note">
-            {locked ? 'Your diary can only be read with your password.' : 'Anyone who uses this browser can read your diary. A password keeps it to yourself.'}
+      {lock || mayAdd ? (
+        <section aria-labelledby="account">
+          <h3 id="account">{lock?.email || mayAdd ? 'Your account' : 'Lock'}</h3>
+          {lock?.email ? <p className="address">{lock.email}</p> : null}
+          <p className="note" role="status">
+            {!lock?.email
+              ? mayAdd
+                ? 'Add your email to keep your diary safe and open it on any device. After that you can lock it with a password.'
+                : 'Your diary can only be read with your password.'
+              : out
+                ? 'You are logged out. New writing stays in this browser until you log in.'
+                : status.trouble === 'full'
+                  ? 'Some of it does not fit in your account any more. It is still in this browser.'
+                  : status.trouble === 'offline' || !status.at
+                    ? 'The account cannot be reached right now. Your writing is safe in this browser, and it tries again by itself.'
+                    : `Everything is in your account, last at ${status.at.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}.`}
           </p>
           <div className="actions">
-            {locked ? (
+            {lock?.email ? (
               <>
-                <button className="plain" onClick={() => onLock('password')}>
-                  Change the password
-                </button>
-                <button className="plain" onClick={() => onLock('code')}>
-                  New recovery code
-                </button>
-                <button className="plain" onClick={() => onLock('off')}>
-                  Turn off the lock
-                </button>
+                {out ? (
+                  <button className="main" onClick={() => onAccount('login')}>
+                    Log in
+                  </button>
+                ) : (
+                  <button className={lock.password ? 'plain' : 'main'} onClick={() => onAccount('password')}>
+                    {lock.password ? 'Change the password' : 'Lock with a password'}
+                  </button>
+                )}
+                {out ? null : (
+                  <button className="plain" onClick={() => onAccount('logout')}>
+                    Log out
+                  </button>
+                )}
               </>
             ) : (
-              <button className="main" onClick={() => onLock('on')}>
-                <Lock aria-hidden="true" /> Lock with a password
-              </button>
+              <>
+                {mayAdd ? (
+                  <button className="main" onClick={() => onAccount('email')}>
+                    Add my email
+                  </button>
+                ) : null}
+                {lock ? (
+                  <>
+                    <button className="plain" onClick={() => onLock('password')}>
+                      Change the password
+                    </button>
+                    <button className="plain" onClick={() => onLock('off')}>
+                      Turn off the lock
+                    </button>
+                  </>
+                ) : (
+                  <button className="plain" onClick={() => onAccount('login')}>
+                    I already have a diary
+                  </button>
+                )}
+              </>
             )}
           </div>
         </section>
@@ -150,7 +191,9 @@ export function Settings({ cover, onCover, hand, haste, onHaste, sound, onSound,
             {folder.file ? <code className="file">{folder.file}</code> : null}
           </p>
         ) : (
-          <p className="note">Your diary is kept only in this browser. Clearing browser data erases it, so save a copy now and then.</p>
+          <p className="note">
+            {lock?.email ? 'A copy of your own, in one file.' : 'Your diary is kept only in this browser. Clearing browser data erases it, so save a copy now and then.'}
+          </p>
         )}
         <div className="actions">
           <button

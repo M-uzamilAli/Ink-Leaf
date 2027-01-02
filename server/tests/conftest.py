@@ -54,23 +54,25 @@ class World:
         client.portal = self.first.portal
         return client
 
-    def member(self) -> TestClient:
-        """Someone who just began: no address, no password."""
+    def code(self, email: str) -> str:
+        assert self.device().post("/api/email", json={"email": email}).status_code == 202
+        return code_in(self.post.to(email)[-1])
+
+    def begun(self, email: str) -> TestClient:
+        """Just confirmed an address. Nothing is sealed yet."""
         client = self.device()
-        assert client.post("/api/start").status_code == 201
+        assert client.post("/api/email/open", json={"email": email, "code": self.code(email)}).json()["email"] == email
+        return client
+
+    def member(self, email: str = "someone@mail.example") -> TestClient:
+        """With an account, but no password."""
+        client = self.begun(email)
         assert client.put("/api/me/box", json={"lock_id": LOCK_ID, "box": way(RIGHT)["box"]}).status_code == 200
         return client
 
-    def reachable(self, email: str) -> TestClient:
-        """With a confirmed address, but no password."""
-        client = self.member()
-        assert client.post("/api/me/email", json={"email": email}).status_code == 202
-        assert client.post("/api/me/email/confirm", json={"code": code_in(self.post.to(email)[-1])}).json()["email"] == email
-        return client
-
     def locked(self, email: str) -> TestClient:
-        """With an address and a password."""
-        client = self.reachable(email)
+        """With an account and a password."""
+        client = self.member(email)
         assert client.put("/api/me/password", json={"password": way(RIGHT)}).status_code == 200
         return client
 

@@ -10,23 +10,22 @@ flowchart LR
   server -- a code --> mail[Mail service<br/>SMTP]
 ```
 
-## From no password to a password
+## From an email address to a password
 
 Everything in a diary is sealed with one random **secret**, made in the app. It never changes. What changes is the **box** the secret is kept in, and who has the key to it.
 
 ```mermaid
 flowchart LR
-  a[Just begun<br/>the browser's cookie is enough] -- confirm an email address --> b[Reachable<br/>a code by email opens it on any device]
+  a[No account<br/>nothing is on the server] -- a code by email --> b[Account<br/>a code opens it on any device]
   b -- choose a password --> c[Locked<br/>needs the password]
-  c -- forgot it: a code by email opens it, then change the password --> c
-  c -- take the password off --> b
+  c -- forgot it: a code opens it, then change the password --> c
 ```
 
-1. **Just begun.** Nothing is asked. The server lends the app a key, the app shuts the secret away with it, and the diary is sealed from the first word. Until there is an address, **clearing the browser's data means losing the way in**.
-2. **Reachable.** One address belongs to one diary.
-3. **Locked.** Only possible with a confirmed address, so a forgotten password never means a lost diary. The app puts the same secret in a second box that the password opens. From then on the server hands out its own key only to someone with a code from that address, no longer to anyone with the cookie.
+1. **No account.** The writing stays in the browser, and the server knows nothing of it.
+2. **Account.** It begins when someone types the code that was sent to their address. The server lends the app a key, the app shuts the secret away with it, and from then on sends the diary, sealed. One address belongs to one diary.
+3. **Locked.** The app puts the same secret in a second box that the password opens. From then on the server hands out its own key only to someone with a code from that address, no longer to anyone with the cookie.
 
-**Forgot the password?** A code by email opens the diary straight away. For an hour after that the password can be changed without the old one, or left as it is.
+**There is one kind of code.** It begins an account, opens a diary on another device, and gets you in when the password is forgotten. For an hour after that the password can be changed without the old one, or left as it is.
 
 **A new password does not touch the diary.** It only means a new box around the same secret, so nothing has to be sealed again, however large the diary is, and nothing can get stuck halfway.
 
@@ -34,7 +33,7 @@ flowchart LR
 
 | Box | Opened by | Made |
 | --- | --- | --- |
-| The server's | a key made from `RECOVERY_KEY` | at the beginning, and always there |
+| The server's | a key made from `RECOVERY_KEY` | with the account, and always there |
 | Password | what you remember | with the password |
 
 - **Someone who steals the database or a backup** cannot open anything. `RECOVERY_KEY` is in the settings, not in MongoDB.
@@ -47,13 +46,13 @@ The password itself never reaches the server. It is used twice, each time with a
 
 | Ask | For |
 | --- | --- |
-| `POST /api/start`, then `PUT /api/me/box` | Begin a diary |
+| `POST /api/email`, `/email/open` | Send a code, and come in with it. Begins an account if there is none |
+| `PUT /api/me/box` | Put the secret of a new account away, once |
 | `GET /api/me` | How things stand, and the boxes. Also makes the login last longer |
-| `POST /api/me/email`, `/me/email/confirm` | Give an address, or another one |
+| `PUT /api/me/email` | Move to another address, with a code that was sent there |
 | `PUT /api/me/password` | The first password, or another one |
 | `POST /api/me/password/delete` | Take the password off |
 | `POST /api/login/salt`, `/login` | Log in with the password |
-| `POST /api/email`, `/email/open` | Get in with a code by email, with or without a password |
 | `POST /api/logout`, `POST /api/logout/everywhere` | Log out |
 | `POST /api/me/delete` | Delete the account and its diary |
 | `GET /api/things` | List of everything, without what is in it |
@@ -72,7 +71,6 @@ A thing is sent as raw bytes: 12 bytes of `iv`, then the sealed data. `X-Kind` i
 | Guesses at one account, from anywhere | 30 an hour, cleared by a right one |
 | Letters | 5 an hour to one address, 10 from one place |
 | Tries at one emailed code | 10 |
-| New diaries, from one address | 10 an hour |
 | Reading and writing, per account | 600 a minute |
 | One thing | 15 MB |
 | One account | `QUOTA_MB`, 500 by default |
@@ -95,7 +93,7 @@ You need Python 3.12 or newer, MongoDB and nginx. These steps are for Ubuntu, wi
    sudo /opt/ink-leaf/venv/bin/pip install -r /opt/ink-leaf/server/requirements.txt
    ```
 3. **Settings.** Copy `example.env` to `/etc/ink-leaf.env`, fill it in, and run `sudo chmod 600 /etc/ink-leaf.env`.
-   For email, use the SMTP details of a mail service. Port 587 or 465 is best, because many VM providers block port 25. Without `SMTP_HOST` nobody can confirm an address, and so nobody can set a password.
+   For email, use the SMTP details of a mail service. Port 587 or 465 is best, because many VM providers block port 25. Without `SMTP_HOST` nobody can make an account.
 4. **Keep it running.**
    ```
    sudo cp /opt/ink-leaf/server/deploy/ink-leaf.service /etc/systemd/system/
@@ -115,6 +113,6 @@ python -m venv venv
 venv/Scripts/pip install -r requirements-dev.txt
 ```
 
-On Linux and Mac it is `venv/bin/pip`. Make a `.env` with `JWT_SECRET`, `RECOVERY_KEY`, `ORIGINS=http://localhost:5180` and `LOCAL=true`, and start it with `uvicorn inkleaf.main:build --factory` from that folder. All the calls can then be tried at http://127.0.0.1:8000/api/docs.
+On Linux and Mac it is `venv/bin/pip`. Make a `.env` with `JWT_SECRET`, `RECOVERY_KEY`, `ORIGINS=http://localhost:5180` and `LOCAL=true`, and start it with `uvicorn inkleaf.main:build --factory` from that folder. The app finds it there by itself when it runs with `npm run dev`. All the calls can then be tried at http://127.0.0.1:8000/api/docs.
 
 `pytest` runs the tests. They need a real MongoDB, by default at `mongodb://127.0.0.1:27017`, or wherever `TEST_MONGO_URL` says. They use a database of their own and remove it afterwards.

@@ -25,8 +25,7 @@ BY_CODE = 60 * 60
 
 def sign_in(response: Response, user: Doc, s: Settings, *, code_until: float = 0) -> None:
     now = datetime.now(UTC)
-    # Without an address the cookie is the only way back in, so it lasts as long as browsers allow.
-    age = timedelta(days=s.session_days if "email" in user else 400)
+    age = timedelta(days=s.session_days)
     note = {"sub": str(user["_id"]), "ver": user["session"], "iat": now, "exp": now + age}
     if code_until:
         note["code"] = int(code_until)

@@ -21,7 +21,7 @@ interface Body {
 export interface LockedBackup {
   app: 'ink-leaf'
   version: 2
-  lock: { id: string; password: Packed<Box>; code: Packed<Box> }
+  lock: { id: string; password: Packed<Box>; code?: Packed<Box> }
   days: { id: string; about: Packed<Sealed>; body: Packed<Sealed> }[]
   photos: ({ id: string; voice?: true; about: Packed<Sealed>; iv: string } & Body)[]
 }
@@ -62,10 +62,12 @@ async function lockedBackup(apart?: Apart): Promise<LockedBackup | null> {
   const found = await readSealed()
   if (!found) return null
   const { lock, days, photos } = found
+  // Without a password there would be nothing to open the copy with.
+  if (!lock.password) return null
   return {
     app: 'ink-leaf',
     version: 2,
-    lock: { id: lock.id, password: packBox(lock.password), code: packBox(lock.code) },
+    lock: { id: lock.id, password: packBox(lock.password), ...(lock.code ? { code: packBox(lock.code) } : {}) },
     days: days.map((d) => ({ id: d.id, about: packSealed(d.about), body: packSealed(d.body) })),
     photos: await Promise.all(
       photos.map(async (p) => {
@@ -92,7 +94,7 @@ async function openBackup(apart?: Apart): Promise<Backup> {
   return { app: 'ink-leaf', version: 1, days, photos }
 }
 
-/** A locked diary makes a locked backup. */
+/** A diary with a password makes a locked backup. */
 export const currentBackup = async (apart?: Apart) => (await lockedBackup(apart)) ?? (await openBackup(apart))
 
 export async function saveBackup() {
@@ -118,7 +120,7 @@ const isFile = (x: unknown) => typeof x === 'string' && /^[\w-]+\.\w+$/.test(x)
 const isLockedBackup = (data: LockedBackup) =>
   isText(data.lock?.id) &&
   isBox(data.lock.password) &&
-  isBox(data.lock.code) &&
+  (!data.lock.code || isBox(data.lock.code)) &&
   isList(data.days) &&
   data.days.every((d) => isText(d.id) && isSealed(d.about) && isSealed(d.body)) &&
   isList(data.photos) &&
@@ -144,7 +146,7 @@ export function parseBackup(text: string): Backup | LockedBackup {
   return data
 }
 
-const lockOf = ({ lock }: LockedBackup): Lock => ({ id: lock.id, password: unpackBox(lock.password), code: unpackBox(lock.code) })
+const lockOf = ({ lock }: LockedBackup): Lock => ({ id: lock.id, password: unpackBox(lock.password), ...(lock.code ? { code: unpackBox(lock.code) } : {}) })
 const dayOf = (d: LockedBackup['days'][number]) => ({ id: d.id, about: unpackSealed(d.about), body: unpackSealed(d.body) })
 const photoOf = (p: LockedBackup['photos'][number], blob: Blob) => ({ id: p.id, ...(p.voice ? { voice: p.voice } : {}), about: unpackSealed(p.about), iv: unpack(p.iv), blob })
 

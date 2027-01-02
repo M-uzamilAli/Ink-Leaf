@@ -5,7 +5,8 @@ import { diaryFolder } from './diary-folder'
 
 export default defineConfig({
   // A diary belongs to its address, so it always runs at the same one.
-  server: { port: 5180, strictPort: true },
+  // The server in `server` may run beside it. Without one, the diary simply stays in this browser.
+  server: { port: 5180, strictPort: true, proxy: { '/api': 'http://127.0.0.1:8000' } },
   plugins: [
     react(),
     diaryFolder(),

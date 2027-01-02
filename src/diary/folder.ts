@@ -49,8 +49,9 @@ async function bring(file: string): Promise<Blob | null> {
 const bringNew = async (file: string, id?: string) => (id && (await readPhoto(id)) ? null : bring(file))
 
 let taken = false
-/** The file holds a diary this one cannot open. */
+/** The file holds a diary this one cannot open, or one this browser has to forget. */
 let aside = false
+export const setAside = () => void (aside = true)
 
 /** Brings in what the file has and this browser does not. A day written more recently here stays as it is. */
 async function takeIn() {

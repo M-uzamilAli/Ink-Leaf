@@ -1,14 +1,11 @@
 """
-Accounts. One begins without a name or a password, and belongs to the browser that began it. An email address makes it
-reachable from elsewhere, and only then can it have a password.
+Accounts. One begins when someone types the code that was sent to their address, and can have a password from then on.
 
 The password never comes here, only proof that someone knows it.
 """
 
 import hashlib
 import hmac
-import secrets
-from datetime import UTC, datetime, timedelta
 
 from fastapi import APIRouter, BackgroundTasks, HTTPException, Request, Response
 from pymongo import ReturnDocument
@@ -46,7 +43,7 @@ def account(s: Settings, user: Doc, *, with_key: bool = False) -> Account:
     """The server's key goes along only while there is no password, or after a code by email."""
     lock, box = user.get("lock"), user.get("box")
     return Account(
-        email=user.get("email"),
+        email=user["email"],
         lock_id=user.get("lock_id"),
         password=_box_back(lock) if lock else None,
         server=ServerBox(key=key_for(s, user), box=_box_back(box) if box else None) if with_key or not lock else None,
@@ -78,15 +75,14 @@ async def owner(db: Database, user: Doc, proof: bytes | None) -> Doc:
 
 async def change(db: Database, user: Doc, if_still: Doc, changes: Doc, *, gone: tuple[str, ...] = (), sign_others_out: bool = False) -> Doc:
     """Only if things are as they were when this began, so two changes at once cannot mix."""
-    # Codes that were sent before belong to how things were before.
-    drop = {field: "" for field in ("pending", "reset", *gone)}
+    steps = {"$set": changes, "$unset": {field: "" for field in gone}, "$inc": {"session": 1} if sign_others_out else {}}
     changed = await db.users.find_one_and_update(
-        {"_id": user["_id"], **if_still},
-        {"$unset": drop, **({"$set": changes} if changes else {}), **({"$inc": {"session": 1}} if sign_others_out else {})},
-        return_document=ReturnDocument.AFTER,
+        {"_id": user["_id"], **if_still}, {step: what for step, what in steps.items() if what}, return_document=ReturnDocument.AFTER
     )
     if not changed:
         raise HTTPException(409, "This was changed from somewhere else just now.")
+    # A code that was sent before belongs to how things were before.
+    await db.codes.delete_one({"_id": user["email"]})
     return changed
 
 
@@ -101,25 +97,10 @@ async def _with_password(db: Database, email: str) -> Doc | None:
 # Beginning
 
 
-@router.post("/start", status_code=201)
-async def start(request: Request, response: Response, db: Db, s: Conf) -> Account:
-    """A new diary, with nothing asked. Gives the app the key to shut the diary's secret away with."""
-    if not s.open_signup:
-        raise HTTPException(403, "New accounts are closed.")
-    await allow(db, f"start|{address(request)}", 10, HOUR)
-    now = datetime.now(UTC)
-    # Cleared away tomorrow if the app never comes back with a box.
-    user = {"session": 1, "nonce": secrets.token_hex(16), "created": now, "unfinished": now + timedelta(days=1)}
-    user["_id"] = (await db.users.insert_one(user)).inserted_id
-    sign_in(response, user, s)
-    return account(s, user)
-
-
 @router.put("/me/box")
 async def first_box(new: FirstBox, user: User, db: Db, s: Conf) -> Account:
     """Only once. The secret in it is the one everything gets sealed with."""
-    changes = {"lock_id": new.lock_id, "box": new.box.model_dump()}
-    return account(s, await change(db, user, {"box": NO}, changes, gone=("unfinished",)))
+    return account(s, await change(db, user, {"box": NO}, {"lock_id": new.lock_id, "box": new.box.model_dump()}))
 
 
 @router.get("/me")
@@ -134,10 +115,8 @@ async def me(user: User, response: Response, s: Conf) -> Account:
 
 @router.put("/me/password")
 async def set_password(new: SetPassword, user: User, response: Response, later: BackgroundTasks, db: Db, s: Conf) -> Account:
-    """The first one, or another. Only with a confirmed address, so that a forgotten password never means a lost diary."""
-    if "email" not in user:
-        raise HTTPException(403, "Confirm an email address first.")
-    ready = {**await owner(db, user, new.proof), "email": user["email"], "box": {"$exists": True}}
+    """The first one, or another."""
+    ready = {**await owner(db, user, new.proof), "box": {"$exists": True}}
     changed = await change(db, user, ready, _way_in(new.password), sign_others_out=True)
     sign_in(response, changed, s)
     if "login" in user and new.proof is None:
@@ -147,7 +126,7 @@ async def set_password(new: SetPassword, user: User, response: Response, later: 
 
 @router.post("/me/password/delete")
 async def no_password(sure: Sure, user: User, db: Db, s: Conf) -> Account:
-    """Back to how it began: the cookie, or a code by email, is enough."""
+    """Back to how it began: a code by email is enough."""
     return account(s, await change(db, user, await owner(db, user, sure.proof), {}, gone=("login", "lock")))
 
 

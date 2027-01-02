@@ -24,7 +24,7 @@ def test_what_is_saved_comes_back_exactly_on_another_device(world: World):
 
 
 def test_one_person_cannot_reach_what_is_someone_elses(world: World):
-    amna, bilal = world.member(), world.member()
+    amna, bilal = world.member(), world.member("bilal@mail.example")
     etag = put(amna, b"x" * 40).json()["etag"]
     assert bilal.get("/api/things").json() == [] and bilal.get(URL).status_code == 404
     assert put(bilal, b"y" * 40, etag).status_code == 412
@@ -92,7 +92,7 @@ def test_there_is_only_so_much_room(world: World):
     assert put(one, half, url=other).status_code == 507
     # Writing the same thing again does not count twice.
     assert put(one, b"y" * 600_000, etag).status_code == 200
-    assert put(world.member(), half).status_code == 200
+    assert put(world.member("bilal@mail.example"), half).status_code == 200
 
 
 def test_too_large_is_turned_away_whether_or_not_it_says_so(world: World):
@@ -140,6 +140,5 @@ def test_it_says_so_when_the_storage_is_gone(world: World, monkeypatch: pytest.M
 
 
 def test_nothing_is_taken_before_the_secret_is_shut_away(world: World):
-    one = world.device()
-    one.post("/api/start")
+    one = world.begun("someone@mail.example")
     assert put(one, b"x" * 40).status_code == 409 and one.get("/api/things").status_code == 409

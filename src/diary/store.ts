@@ -1,7 +1,8 @@
 import { openDB, type DBSchema, type IDBPTransaction } from 'idb'
 import { isBlankDay, trimDay } from './day'
+import { mergeDays } from './merge'
 import { hiddenName, seal, sealJson, unseal, unsealJson, type Keys, type Lock, type Sealed } from './lock'
-import type { Bookmark, Day } from './types'
+import type { Bookmark, CoverKey, Day } from './types'
 
 /** A picture, or a recording. */
 export interface StoredPhoto {
@@ -32,7 +33,8 @@ interface DiaryDB extends DBSchema {
   sealedPhotos: { key: string; value: SealedPhoto }
   /** While there is a lock here, only the sealed days and photos count. */
   lock: { key: 'lock'; value: Lock }
-  marks: { key: 'bookmark'; value: Sealed }
+  /** Small things: the bookmark and the words on the cover, this browser's own keys, and what the server already has. */
+  marks: { key: string; value: Sealed | Keys | Sent }
 }
 type StoreName = 'days' | 'photos' | 'sealedDays' | 'sealedPhotos' | 'lock' | 'marks'
 type Changing = IDBPTransaction<DiaryDB, StoreName[], 'readwrite'>
@@ -50,6 +52,17 @@ const db = openDB<DiaryDB>('ink-leaf', 2, {
   },
 })
 
+/** What the two sides held when this was last the same here and on the server. */
+export interface Sent {
+  kind: Kind
+  etag: string
+  stamp: string
+}
+export type Kind = 'day' | 'photo' | 'voice' | 'mark'
+const KEYS = 'keys'
+const SENT = 'sent:'
+const allSent = () => IDBKeyRange.bound(SENT, `${SENT}\uffff`)
+
 /** The diary is locked, and this window does not hold its key. */
 export class StillLocked extends Error {}
 
@@ -59,8 +72,10 @@ export const holdKeys = (mine: Keys | null) => void (keys = mine)
 export const heldKeys = () => keys
 
 export const readLock = async () => (await db).get('lock', 'lock')
+/** Kept only while there is no password. Even this browser cannot look inside them. */
+export const readKeys = async () => (await (await db).get('marks', KEYS)) as Keys | undefined
 
-type News = { day: string } | { keys: Keys | null } | { erased: true }
+type News = { day: string } | { mark: MarkName } | { keys: Keys | null } | { erased: true }
 // Tells other open windows that a day changed, so an old window can't overwrite newer writing.
 const channel = new BroadcastChannel('ink-leaf')
 const listen = (fn: (news: News) => void) => {
@@ -72,18 +87,24 @@ export const onDayChangedElsewhere = (fn: (date: string) => void) => listen((new
 /** Another window put the lock on, and passes its keys along, or took it off. */
 export const onLockChangedElsewhere = (fn: (keys: Keys | null) => void) => listen((news) => 'keys' in news && fn(news.keys))
 
+/** The bookmark or the cover came from another device. */
+export const onMarkArrived = (fn: (name: MarkName) => void) => listen((news) => 'mark' in news && fn(news.mark))
+
 export const onErasedElsewhere = (fn: () => void) => listen((news) => 'erased' in news && fn())
 
-/** Hears of everything this window saves. */
-let saved = () => {}
-export const onSaved = (fn: () => void) => void (saved = fn)
+/** Hears of everything this window saves, and whether it came from the server. */
+type Hear = (arrived: boolean) => void
+const hearing = new Set<Hear>()
+export const onSaved = (fn: Hear) => void hearing.add(fn)
+const saved = (arrived = false) => hearing.forEach((fn) => fn(arrived))
 
-/** Tells every window, this one too, that a day was changed by something other than its own pages. */
-export function announce(date: string) {
+/** Tells every window, this one too, that something was changed by other means than its own pages. */
+function tellAll(news: News) {
   const other = new BroadcastChannel('ink-leaf')
-  other.postMessage({ day: date } satisfies News)
+  other.postMessage(news)
   other.close()
 }
+export const announce = (date: string) => tellAll({ day: date })
 
 /** Looks things up in one go, so the lock cannot change halfway. */
 async function looking() {
@@ -94,7 +115,7 @@ async function looking() {
 }
 
 /** Saves only if the lock is as this window believes it to be. Everything is asked for at once, so it still works while the page is closing. */
-async function save(mine: Keys | null, work: (tx: Changing) => Promise<unknown>) {
+async function save(mine: Keys | null, work: (tx: Changing) => Promise<unknown>, arrived = false) {
   const tx = (await db).transaction(['days', 'photos', 'sealedDays', 'sealedPhotos', 'lock', 'marks'] as StoreName[], 'readwrite')
   const lock = tx.objectStore('lock').get('lock')
   work(tx).catch(() => undefined)
@@ -104,7 +125,7 @@ async function save(mine: Keys | null, work: (tx: Changing) => Promise<unknown>)
     throw new StillLocked()
   }
   await tx.done
-  saved()
+  saved(arrived)
 }
 
 /** Sealing takes a moment. Waiting in line keeps older writing from landing on top of newer. */
@@ -220,19 +241,137 @@ export async function clearUnusedPhotos() {
   if (gone.length) await save(mine, (t) => Promise.all(gone.map((p) => t.objectStore('sealedPhotos').delete(p.id))))
 }
 
-/** The bookmark of a locked diary. It names a date, so it is sealed as well. */
-export async function readMark() {
-  const { tx, mine } = await looking()
-  const found = mine && (await tx.objectStore('marks').get('bookmark'))
-  return found ? unsealJson<Bookmark | null>(mine, 'bookmark', found) : null
+/** Kept beside the days of a sealed diary. The bookmark names a date, so it is sealed as well. */
+export interface Marks {
+  bookmark: Bookmark | null
+  /** What the cover looks like, so the diary is the same book on every device. */
+  cover: { name: string; title: string; cover: CoverKey }
 }
-export async function writeMark(mark: Bookmark | null) {
+export type MarkName = keyof Marks
+const MARKS: MarkName[] = ['bookmark', 'cover']
+
+export async function readMark<N extends MarkName>(name: N): Promise<Marks[N] | null> {
+  const { tx, mine } = await looking()
+  const found = mine && (await tx.objectStore('marks').get(name))
+  return found ? unsealJson<Marks[N]>(mine, name, found as Sealed) : null
+}
+export async function writeMark<N extends MarkName>(name: N, mark: Marks[N]) {
   const mine = keys
   if (!mine) return
   await inLine(async () => {
-    const sealed = await sealJson(mine, 'bookmark', mark)
-    await save(mine, (tx) => tx.objectStore('marks').put(sealed, 'bookmark'))
+    const sealed = await sealJson(mine, name, mark)
+    await save(mine, (tx) => tx.objectStore('marks').put(sealed, name))
   })
+}
+
+/** Something sealed, whichever kind it is, as it travels to the server and back. */
+export interface Part {
+  about: Sealed
+  iv: Sealed['iv']
+  body: Blob
+}
+const hex = (bytes: Uint8Array) => [...bytes].map((n) => n.toString(16).padStart(2, '0')).join('')
+const markIds = async (mine: Keys) => new Map(await Promise.all(MARKS.map(async (name) => [await hiddenName(mine, `mark:${name}`), name] as const)))
+
+/** Everything here and what the server had of it, without needing to open anything. A stamp changes whenever the thing does. */
+export async function readStamps(mine: Keys) {
+  const names = await markIds(mine)
+  const tx = (await db).transaction(['sealedDays', 'sealedPhotos', 'marks'])
+  const [days, photos, sentKeys, sentValues, ...marks] = await Promise.all([
+    tx.objectStore('sealedDays').getAll(),
+    tx.objectStore('sealedPhotos').getAll(),
+    tx.objectStore('marks').getAllKeys(allSent()),
+    tx.objectStore('marks').getAll(allSent()),
+    ...[...names.values()].map((name) => tx.objectStore('marks').get(name)),
+  ])
+  const here = new Map<string, { kind: Kind; stamp: string }>()
+  for (const d of days) here.set(d.id, { kind: 'day', stamp: hex(d.body.iv) })
+  for (const p of photos) here.set(p.id, { kind: p.voice ? 'voice' : 'photo', stamp: hex(p.iv) })
+  for (const [i, id] of [...names.keys()].entries()) if (marks[i]) here.set(id, { kind: 'mark', stamp: hex((marks[i] as Sealed).iv) })
+  return { here, sent: new Map(sentKeys.map((key, i) => [key.slice(SENT.length), sentValues[i] as Sent])) }
+}
+
+export async function readPart(mine: Keys, id: string, kind: Kind): Promise<Part | null> {
+  const d = await db
+  if (kind === 'day') {
+    const found = await d.get('sealedDays', id)
+    return found ? { about: found.about, iv: found.body.iv, body: new Blob([found.body.data]) } : null
+  }
+  if (kind === 'mark') {
+    const name = (await markIds(mine)).get(id)
+    const found = name && ((await d.get('marks', name)) as Sealed | undefined)
+    return found ? { about: await sealJson(mine, `about ${id}`, name), iv: found.iv, body: new Blob([found.data]) } : null
+  }
+  const found = await d.get('sealedPhotos', id)
+  return found ? { about: found.about, iv: found.iv, body: found.blob } : null
+}
+
+/** The server has this now, just as it is here. */
+export const noteSent = async (id: string, sent: Sent) => void (await (await db).put('marks', sent, SENT + id))
+export const forgetSent = async (id: string) => void (await (await db).delete('marks', SENT + id))
+
+const storeOf = (kind: Kind) => (kind === 'day' ? 'sealedDays' : kind === 'mark' ? 'marks' : 'sealedPhotos')
+
+/** Puts in, or takes out, what the server says. Only if it is still as `was` here: what was just written is never lost. */
+async function arrive(mine: Keys, id: string, kind: Kind, part: Part | null, was: string | undefined, sent: Sent | null) {
+  const name = kind === 'mark' ? (await markIds(mine)).get(id) : undefined
+  if (kind === 'mark' && !name) return true
+  const data = part && kind !== 'photo' && kind !== 'voice' ? new Uint8Array(await part.body.arrayBuffer()) : null
+  // Seals that do not fit are not let in.
+  const about = part && (await unsealJson<unknown>(mine, `about ${id}`, part.about))
+  const date = kind === 'day' ? (about as string | null) : null
+  let done = false
+  await inLine(() =>
+    save(
+      mine,
+      async (tx) => {
+        const key = name ?? id
+        const now = await tx.objectStore(storeOf(kind)).get(key)
+        const stamp = now && hex(('body' in now ? now.body : (now as Sealed)).iv)
+        if (stamp !== was) return
+        if (!part) void tx.objectStore(storeOf(kind)).delete(key)
+        else if (kind === 'day') void tx.objectStore('sealedDays').put({ id, about: part.about, body: { iv: part.iv, data: data! } })
+        else if (kind === 'mark') void tx.objectStore('marks').put({ iv: part.iv, data: data! }, key)
+        else void tx.objectStore('sealedPhotos').put({ id, ...(kind === 'voice' ? { voice: true } : {}), about: part.about, iv: part.iv, blob: part.body })
+        void (sent ? tx.objectStore('marks').put(sent, SENT + id) : tx.objectStore('marks').delete(SENT + id))
+        done = true
+      },
+      true,
+    ),
+  )
+  if (!done) return false
+  if (name) tellAll({ mark: name })
+  return date ?? true
+}
+export async function takePart(mine: Keys, id: string, kind: Kind, part: Part, etag: string, was: string | undefined) {
+  const date = await arrive(mine, id, kind, part, was, { kind, etag, stamp: hex(part.iv) })
+  if (typeof date === 'string') announce(date)
+  return !!date
+}
+/** Another device took it out. */
+export async function dropPart(mine: Keys, id: string, kind: Kind, was: string) {
+  const found = kind === 'day' && (await (await db).get('sealedDays', id))
+  const gone = !!(await arrive(mine, id, kind, null, was, null))
+  if (gone && found) announce(await unsealDate(mine, found))
+  return gone
+}
+
+/** Two devices wrote on this day apart from each other. Keeps the writing of both, to be sent once more. */
+export async function mergePart(mine: Keys, id: string, part: Part, etag: string, was: string) {
+  const here = await (await db).get('sealedDays', id)
+  if (!here || hex(here.body.iv) !== was) return false
+  const theirs = await unsealDay(mine, { id, about: part.about, body: { iv: part.iv, data: new Uint8Array(await part.body.arrayBuffer()) } })
+  const both = await sealDay(mine, mergeDays(await unsealDay(mine, here), theirs))
+  // The stamp is one this browser never had, so the merged day counts as changed here.
+  const date = await arrive(mine, id, 'day', { about: both.about, iv: both.body.iv, body: new Blob([both.body.data]) }, was, { kind: 'day', etag, stamp: '' })
+  if (typeof date === 'string') announce(date)
+  return !!date
+}
+
+/** The pictures and recordings that lie on a page somewhere. */
+export async function usedPhotos(mine: Keys) {
+  const days = await Promise.all((await (await db).getAll('sealedDays')).map((d) => unsealDay(mine, d)))
+  return new Set(await Promise.all(days.flatMap((d) => d.pages.flatMap((p) => p.photos.map((ph) => photoName(mine, ph.blobId))))))
 }
 
 /** What a locked backup holds. It stays sealed, so no key is needed. */
@@ -322,6 +461,13 @@ const compare = (same: boolean) => {
   if (!same) throw new Error('A copy did not match')
 }
 
+/** Keeps the lock, and with it the keys when there is no password to ask for. */
+function keepLock(tx: Pick<Changing, 'objectStore'>, lock: Lock, mine: Keys | null) {
+  void tx.objectStore('lock').put(lock, 'lock')
+  if (lock.password) void tx.objectStore('marks').delete(KEYS)
+  else if (mine) void tx.objectStore('marks').put(mine, KEYS)
+}
+
 /** Puts the lock on. From here on only sealed writing is kept. */
 export async function lockDiary(lock: Lock, mine: Keys, onStep: (done: number, all: number) => void) {
   const d = await db
@@ -341,7 +487,7 @@ export async function lockDiary(lock: Lock, mine: Keys, onStep: (done: number, a
       compare(back.id === photo.id && (await sameBlob(back.blob, photo.blob)))
       return sealed.id
     },
-    (tx) => tx.objectStore('lock').put(lock, 'lock'),
+    (tx) => keepLock(tx, lock, mine),
     onStep,
   )
   holdKeys(mine)
@@ -386,13 +532,14 @@ export async function clearHalfMade() {
   await tx.done
 }
 
-/** A new password or code for the same lock. */
-export async function changeLock(from: Lock, to: Lock) {
-  const tx = (await db).transaction('lock', 'readwrite', { durability: 'strict' })
-  if ((await tx.store.get('lock'))?.id !== from.id) throw new StillLocked()
-  await tx.store.put(to, 'lock')
+/** A new password for the same diary, or an account to keep it in. */
+export async function changeLock(from: Lock, to: Lock, mine = keys) {
+  const tx = (await db).transaction(['lock', 'marks'], 'readwrite', { durability: 'strict' })
+  if ((await tx.objectStore('lock').get('lock'))?.id !== from.id) throw new StillLocked()
+  keepLock(tx, to, mine)
   await tx.done
   saved()
+  if (mine) channel.postMessage({ keys: mine } satisfies News)
 }
 
 /** Everything written is gone after this, for good. */

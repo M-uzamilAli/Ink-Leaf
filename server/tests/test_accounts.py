@@ -9,32 +9,32 @@ def login(client, email=AMNA, proof=RIGHT):
     return client.post("/api/login", json={"email": email, "proof": b64(proof)})
 
 
-def test_a_diary_begins_without_a_password_and_is_sealed_all_the_same(world: World):
-    one = world.device()
-    begun = one.post("/api/start").json()
-    assert begun["server"]["box"] is None and begun["email"] is None and begun["password"] is None
+def test_an_account_begins_with_a_confirmed_address_and_is_sealed_from_the_start(world: World):
+    one = world.begun(AMNA)
+    begun = one.get("/api/me").json()
+    assert begun["server"]["box"] is None and begun["password"] is None and begun["lock_id"] is None
+    # No password before there is something for it to open.
+    assert one.put("/api/me/password", json={"password": way(RIGHT)}).status_code == 409
     box = way(RIGHT)["box"]
     made = one.put("/api/me/box", json={"lock_id": LOCK_ID, "box": box}).json()
-    assert made == {"email": None, "lock_id": LOCK_ID, "password": None, "server": {"key": begun["server"]["key"], "box": box}}
+    assert made == {"email": AMNA, "lock_id": LOCK_ID, "password": None, "server": {"key": begun["server"]["key"], "box": box}}
     # The same browser gets the same key and box every time. Another one gets nothing.
     assert one.get("/api/me").json() == made
     assert world.device().get("/api/me").status_code == 401
     # The secret is shut away once. A second box would leave everything sealed before it closed for good.
     assert one.put("/api/me/box", json={"lock_id": LOCK_ID, "box": way(RIGHT)["box"]}).status_code == 409
-    other = world.device()
-    assert other.post("/api/start").json()["server"]["key"] != begun["server"]["key"]
+    assert world.begun(BILAL).get("/api/me").json()["server"]["key"] != begun["server"]["key"]
 
 
-def test_no_password_without_a_confirmed_address(world: World):
-    one, new = world.member(), {"password": way(RIGHT)}
-    assert one.put("/api/me/password", json=new).status_code == 403
-    one.post("/api/me/email", json={"email": AMNA})
-    assert one.put("/api/me/password", json=new).status_code == 403
-    assert one.get("/api/me").json()["password"] is None and "login" not in world.db.users.find_one({})
+def test_nothing_is_kept_for_someone_without_an_account(world: World):
+    world.code(AMNA)
+    assert world.db.users.count_documents({}) == 0
+    put = world.device().put("/api/things/" + "a" * 32, content=b"s" * 40, headers={"X-Kind": "day", "X-About": b64(b"a" * 30), "If-None-Match": "*"})
+    assert put.status_code == 401 and world.db.things.count_documents({}) == 0
 
 
 def test_with_a_password_the_server_keeps_its_key_to_itself(world: World):
-    one, two = world.reachable(AMNA), world.device()
+    one, two = world.member(AMNA), world.device()
     before = one.get("/api/me").json()
     two.cookies = one.cookies
     new = {"password": way(RIGHT)}
@@ -57,15 +57,14 @@ def test_taking_the_password_off_again(world: World):
     assert login(world.device()).status_code == 401
 
 
-def test_the_cookie_is_out_of_reach_of_scripts_and_lasts_when_it_is_all_there_is(world: World):
-    said = world.device().post("/api/start").headers["set-cookie"]
-    for part in ("__Host-ink-leaf=", "HttpOnly", "Secure", "SameSite=strict", "Path=/", f"Max-Age={400 * 86400}"):
+def test_the_cookie_is_out_of_reach_of_scripts(world: World):
+    said = world.member().get("/api/me").headers["set-cookie"]
+    for part in ("__Host-ink-leaf=", "HttpOnly", "Secure", "SameSite=strict", "Path=/", "Max-Age=2592000"):
         assert part in said
-    assert "Max-Age=2592000" in world.reachable(AMNA).get("/api/me").headers["set-cookie"]
 
 
 def test_the_database_alone_holds_nothing_that_opens_a_diary(world: World):
-    key = world.reachable(AMNA).get("/api/me").json()["server"]["key"]
+    key = world.member(AMNA).get("/api/me").json()["server"]["key"]
     world.locked(BILAL)
     kept = list(world.db.users.find({}))
     assert key not in str(kept)
@@ -74,7 +73,7 @@ def test_the_database_alone_holds_nothing_that_opens_a_diary(world: World):
 
 def test_unknown_addresses_look_just_like_known_ones(world: World):
     world.locked(AMNA)
-    world.reachable(BILAL)
+    world.member(BILAL)
     device = world.device()
     for email in ("nobody@mail.example", BILAL):
         a, b = (device.post("/api/login/salt", json={"email": email}).json() for _ in range(2))
@@ -149,25 +148,22 @@ def test_getting_it_right_clears_the_guesses(world: World):
         assert login(device).status_code == 200
 
 
-def test_beginnings_are_slowed_down_and_can_be_closed(world: World, monkeypatch: pytest.MonkeyPatch):
+def test_new_accounts_can_be_closed(world: World, monkeypatch: pytest.MonkeyPatch):
     from inkleaf.settings import settings
 
-    one = world.device()
-    assert [one.post("/api/start").status_code for _ in range(11)] == [201] * 10 + [429]
+    world.member(AMNA)
+    late = world.code(BILAL)
     monkeypatch.setenv("OPEN_SIGNUP", "false")
     settings.cache_clear()
-    assert world.device().post("/api/start").status_code == 403
-
-
-def test_beginnings_that_went_nowhere_are_cleared_away(world: World):
-    world.device().post("/api/start")
-    world.member()
-    assert [("unfinished" in u, "box" in u) for u in world.db.users.find({})] == [(True, False), (False, True)]
-    assert any(k.startswith("unfinished") and i.get("expireAfterSeconds") == 0 for k, i in world.db.users.index_information().items())
+    letters = len(world.post.letters)
+    # Nobody can tell from the answer, but only someone with an account gets a letter.
+    assert {world.device().post("/api/email", json={"email": who}).status_code for who in (AMNA, "nobody@mail.example")} == {202}
+    assert [m["To"] for m in world.post.letters[letters:]] == [AMNA]
+    assert world.device().post("/api/email/open", json={"email": BILAL, "code": late}).status_code == 403
 
 
 def test_a_wrong_shape_is_refused_without_repeating_what_was_sent(world: World):
-    one, good = world.reachable(AMNA), way(RIGHT)
+    one, good = world.member(AMNA), way(RIGHT)
     for wrong in (
         {**good, "extra": 1},
         {"login": good["login"], "box": {**good["box"], "rounds": 1000}},

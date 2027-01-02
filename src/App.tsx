@@ -1,5 +1,8 @@
 import { BookX, CalendarDays, Lock as Padlock, LockOpen, Settings2 } from 'lucide-react'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { cameByCode, look, ownKeys, sendCode, tryPassword } from './account/account'
+import { useStatus } from './account/status'
+import { keepInSync, syncNow } from './account/sync'
 import { Book, type CoverState } from './book/Book'
 import { Credits } from './book/EndPage'
 import { flowAround, gapsOn, placeForSlip, sameGaps, SLIP_H, SLIP_W } from './book/around'
@@ -17,6 +20,8 @@ import { Unlock, type UnlockHandle } from './book/Unlock'
 import { useRecorder } from './book/useRecorder'
 import { calm, useTurn, type Direction, type View } from './book/useTurn'
 import { Emphasis } from './controls/Emphasis'
+import { AccountSheet, type AccountTask } from './controls/AccountSheet'
+import { AccountStrip } from './controls/AccountStrip'
 import { LockSheet, type LockTask } from './controls/LockSheet'
 import { RecordingSlip, UnsavedSlip } from './controls/RecordingSlip'
 import { Settings } from './controls/Settings'
@@ -26,10 +31,10 @@ import { dayBehind, entryOf, monthName, monthOf, type Apart } from './diary/cont
 import { blankPage, isBlankDay, isBlankPage, longDate, newId, todayKey } from './diary/day'
 import { placePhoto } from './diary/place'
 import { marksOf, part, rewrite, styledOf, withStyled, type Styled } from './diary/styled'
-import { clearHalfMade, clearUnusedPhotos, heldKeys, holdKeys, onErasedElsewhere, onLockChangedElsewhere, readAllDays, readLock, readMark, writePhoto } from './diary/store'
+import { clearHalfMade, clearUnusedPhotos, heldKeys, holdKeys, onErasedElsewhere, onLockChangedElsewhere, readAllDays, readLock, writePhoto } from './diary/store'
 import { LINE_W, SIZES, type Day, type Glow, type Mark, type Marks, type PageData, type Pen, type Photo, type Shape, type TextSize, type Tool } from './diary/types'
 import { takeFromFolder } from './diary/folder'
-import { canLock, openWith, WrongKey, type Lock } from './diary/lock'
+import { canLock, type Lock } from './diary/lock'
 import { useDiary } from './diary/useDiary'
 import { useLeftAlone } from './diary/useLeftAlone'
 
@@ -41,6 +46,10 @@ const CLOSE_MS = 1300
 /** Only phones show one page at a time, since drawings and photos can cross between two open pages. */
 const NARROW = '(max-width: 559px)'
 const wait = (ms: number) => new Promise((done) => setTimeout(done, ms))
+/** How long opening may wait for what was written on other devices. After that it comes in by itself. */
+const SYNC_MS = 4000
+
+keepInSync()
 
 const lastWritten = (day: Day) => Math.max(0, day.pages.findLastIndex((p) => !isBlankPage(p)))
 
@@ -96,14 +105,14 @@ export function App() {
 
 function Diary({ onLocked }: { onLocked: () => void }) {
   const diary = useDiary(settled)
-  const { day, current, dates, prefs, setPrefs, show, load, edit, flush, refreshDates } = diary
+  const { day, current, dates, prefs, prefsNow, setPrefs, settlePrefs, show, load, edit, flush, refreshDates } = diary
   const [page, setPage] = useState(0)
   const [cover, setCover] = useState<CoverState>('closed')
   const [failed, setFailed] = useState(false)
   const [tool, setTool] = useState<Tool>('write')
   const [shape, setShape] = useState<Shape>('free')
   const [caret, setCaret] = useState<CaretRequest | null>(null)
-  const [sheet, setSheet] = useState<'settings' | 'credits' | LockTask | null>(null)
+  const [sheet, setSheet] = useState<'settings' | 'credits' | { lock: LockTask } | { account: AccountTask; address?: string } | null>(null)
   /** Until it is known whether there is a lock, and while it is shut, nothing of the diary can be opened. */
   const [gate, setGate] = useState<'checking' | 'locked' | 'ready'>('checking')
   const [lock, setLock] = useState<Lock | null>(null)
@@ -112,7 +121,12 @@ function Diary({ onLocked }: { onLocked: () => void }) {
   const key = useRef<UnlockHandle>(null)
   /** Where to open once the lock is off. */
   const aim = useRef<'index' | null>(null)
-  const loose = useRef(prefs.bookmark)
+  const status = useStatus()
+  /** With a password, a closed diary is a locked one. */
+  const shuts = !!lock?.password
+  /** What the strip said that has been answered. */
+  const [answered, setAnswered] = useState<('keep' | 'came' | 'out')[]>([])
+  const [came, setCame] = useState(false)
   const arriving = useRef<Promise<void>>(undefined)
   /** Set while the book lies open at its front or its last page. The open day waits behind it. */
   const [apart, setApart] = useState<{ at: Apart; page: number } | null>(null)
@@ -172,29 +186,32 @@ function Diary({ onLocked }: { onLocked: () => void }) {
   /** What a new owner has written on the cover so far. It stays once the book opens. */
   const [signed, setSigned] = useState('')
   const openCover = useCallback(async () => {
-    if (unnamed) setPrefs({ name: signed.trim() })
+    // The name may just have come along with a diary from another device.
+    if (prefsNow.current.name === null) setPrefs({ name: signed.trim() })
     if (!calm()) {
       setCover('opening')
       await wait(OPEN_MS)
     }
     setCover('open')
     startWriting()
-  }, [setPrefs, signed, startWriting, unnamed])
+  }, [prefsNow, setPrefs, signed, startWriting])
 
   /** Brings out today's page. */
   const arrive = useCallback(async () => {
     await takeFromFolder()
+    // Another device may have written since. Without an answer, the diary opens with what is here.
+    const whole = (await readLock())?.email ? await Promise.race([syncNow(), wait(SYNC_MS).then(() => false)]) : true
     // Words can only be measured once their handwriting has loaded.
     await Promise.all([refreshDates(), loadHands()])
     const fresh = await load(todayKey())
     show(fresh)
     setPage(lastWritten(fresh))
     activePage.current = lastWritten(fresh)
-    // One left in the open, from before the lock, is put away with the rest.
-    if (heldKeys()) setPrefs({ bookmark: (await readMark()) ?? loose.current })
+    if (heldKeys()) await settlePrefs()
     void navigator.storage?.persist?.()
-    void clearUnusedPhotos().catch(() => undefined)
-  }, [load, refreshDates, setPrefs, show])
+    // A picture may belong to a page that is still on its way.
+    if (whole) void clearUnusedPhotos().catch(() => undefined)
+  }, [load, refreshDates, settlePrefs, show])
 
   const begin = useCallback(async () => {
     setFailed(false)
@@ -204,6 +221,11 @@ function Diary({ onLocked }: { onLocked: () => void }) {
       await takeFromFolder()
       const found = await readLock()
       setLock(found ?? null)
+      const asked = look().then(async () => setLock((await readLock()) ?? null))
+      // Without a password this browser opens it by itself.
+      if (found && !found.password && heldKeys()?.id !== found.id) holdKeys(await ownKeys(found))
+      // Only then is it known whether there is anything to sync with.
+      if (found?.email && heldKeys()) await Promise.race([asked, wait(SYNC_MS)])
       if (found && heldKeys()?.id !== found.id) return setGate('locked')
       await arrive()
       setGate('ready')
@@ -371,15 +393,43 @@ function Diary({ onLocked }: { onLocked: () => void }) {
 
   const onTry = async (password: string) => {
     try {
-      holdKeys(await openWith(lock!, { password }))
+      const opened = await tryPassword(lock!, password)
+      if (!opened) return false
+      setLock(opened)
     } catch (e) {
-      if (e instanceof WrongKey) return false
+      setNotice(e instanceof Error ? e.message : '')
       throw e
     }
     // Today's page is fetched while the key turns. What goes wrong is told once the strap is off.
     arriving.current = arrive()
     arriving.current.catch(() => undefined)
     return true
+  }
+  /** This browser and the account now hold the same diary. */
+  const onJoined = async (now: Lock) => {
+    setLock(now)
+    setCame(cameByCode())
+    setAnswered([])
+    if (cover === 'open') {
+      await Promise.all([refreshDates(), settlePrefs()])
+      return
+    }
+    arriving.current = arrive()
+    arriving.current.catch(() => undefined)
+    if (unlocking) return void key.current?.open()
+    await arriving.current
+    setGate('ready')
+    await openCover()
+  }
+  /** Forgotten: one code by email, and the diary is open. */
+  const forgot = async () => {
+    if (!lock?.email) return setSheet({ lock: 'forgot' })
+    try {
+      await sendCode(lock.email)
+      setSheet({ account: 'code', address: lock.email })
+    } catch (e) {
+      setNotice((e instanceof Error && e.message) || 'The server does not answer. Check your internet, and try again.')
+    }
   }
   const onFree = async () => {
     setUnlocking(false)
@@ -735,14 +785,16 @@ function Diary({ onLocked }: { onLocked: () => void }) {
       setCover('closing')
       await wait(CLOSE_MS)
     }
-    if (lock) {
+    // What was just written still gets away: it is sealed already.
+    void syncNow()
+    if (shuts) {
       onSound('snap')
       return onLocked()
     }
     setCover('closed')
   }
   // Someone who is talking has not left.
-  useLeftAlone(!!lock && cover === 'open' && !voice.recording, () => {
+  useLeftAlone(shuts && cover === 'open' && !voice.recording, () => {
     setSheet(null)
     void closeCover()
   })
@@ -785,6 +837,20 @@ function Diary({ onLocked }: { onLocked: () => void }) {
   const thisYear = todayKey().slice(0, 4)
   const firstYear = dates[0]?.slice(0, 4) ?? prefs.since ?? thisYear
   const years = firstYear < thisYear ? `${firstYear} – ${thisYear}` : thisYear
+
+  // The cover of a locked diary still says since when it is kept.
+  const since = shuts && dates.length ? firstYear : shuts ? prefs.since : null
+  useEffect(() => {
+    if (gate === 'ready' && since !== prefs.since) setPrefs({ since })
+  }, [gate, prefs.since, setPrefs, since])
+
+  const mayAdd = !!status.server && !lock?.email && canLock()
+  /** At most one thing at a time, and the first only once a day. */
+  const strip =
+    came && shuts && !answered.includes('came') ? 'came'
+    : lock?.email && status.signedIn === false && !answered.includes('out') ? 'out'
+    : mayAdd && !isBlankDay(day) && prefs.asked !== todayKey() ? 'keep'
+    : null
 
   return (
     <div className={`desk is-${cover}${writing ? ' is-writing' : ''}${apart ? ' is-apart' : ''}`} onPointerMove={() => setWriting(false)} onPointerDown={() => setWriting(false)}>
@@ -873,6 +939,7 @@ function Diary({ onLocked }: { onLocked: () => void }) {
             onTakeOut: () => setPrefs({ bookmark: null }),
           }}
           problem={failed ? 'The diary could not be opened. Press to try again.' : null}
+          onHave={unnamed && mayAdd && gate === 'ready' && !dates.length ? () => setSheet({ account: 'login' }) : null}
           onSign={unnamed && gate === 'ready' && cover === 'closed' ? setSigned : null}
           onCredits={() => (gate === 'locked' ? setSheet('credits') : void openAt({ at: 'end', page: 1 }))}
           owner={{ name: prefs.name ?? signed, title: prefs.title, hand: prefs.hand, years }}
@@ -893,21 +960,33 @@ function Diary({ onLocked }: { onLocked: () => void }) {
           <Settings2 aria-hidden="true" />
         </button>
         {/* With a password, closing is locking, so one button does both. */}
-        {lock ? null : (
+        {shuts ? null : (
           <button className="close-diary" aria-label="Close the diary" title="Close the diary" onClick={() => void closeCover()}>
             <BookX aria-hidden="true" />
           </button>
         )}
-        {lock || canLock() ? (
+        {shuts || lock?.email || mayAdd ? (
           <button
             aria-label="Lock the diary"
-            title={lock ? 'Close and lock the diary' : 'Lock the diary with a password'}
-            onClick={() => (lock ? void closeCover() : setSheet('on'))}
+            title={shuts ? 'Close and lock the diary' : 'Lock the diary with a password'}
+            onClick={() => (shuts ? void closeCover() : setSheet({ account: lock?.email ? 'password' : 'email' }))}
           >
-            {lock ? <Padlock aria-hidden="true" /> : <LockOpen aria-hidden="true" />}
+            {shuts ? <Padlock aria-hidden="true" /> : <LockOpen aria-hidden="true" />}
           </button>
         ) : null}
       </nav>
+
+      {open && !sheet && !voice.recording && strip ? (
+        <AccountStrip
+          about={strip}
+          onYes={() => {
+            if (strip === 'keep') setPrefs({ asked: todayKey() })
+            else setAnswered((all) => [...all, strip])
+            setSheet(strip === 'out' ? { account: 'login', address: lock!.email } : { account: strip === 'keep' ? 'email' : 'password' })
+          }}
+          onLater={() => (strip === 'keep' ? setPrefs({ asked: todayKey() }) : setAnswered((all) => [...all, strip]))}
+        />
+      ) : null}
 
       {diary.saveState === 'error' ? (
         <p className="notice" role="alert">
@@ -919,7 +998,7 @@ function Diary({ onLocked }: { onLocked: () => void }) {
       </p>
 
       {unlocking ? (
-        <Unlock onTry={onTry} onFree={() => void onFree()} onForgot={() => setSheet('forgot')} onBack={() => setUnlocking(false)} onSound={onSound} single={single} handle={key} />
+        <Unlock onTry={onTry} onFree={() => void onFree()} onForgot={() => void forgot()} onBack={() => setUnlocking(false)} onSound={onSound} single={single} handle={key} />
       ) : null}
 
       {sheet === 'settings' ? (
@@ -939,8 +1018,10 @@ function Diary({ onLocked }: { onLocked: () => void }) {
             setApart(null)
             void Promise.all([refreshDates(), load(day.date).then(show)])
           }}
-          locked={!!lock}
-          onLock={setSheet}
+          lock={lock}
+          mayAdd={mayAdd}
+          onLock={(task) => setSheet({ lock: task })}
+          onAccount={(task) => setSheet({ account: task, address: lock?.email })}
           name={prefs.name ?? ''}
           onName={() => {
             setSheet(null)
@@ -957,15 +1038,33 @@ function Diary({ onLocked }: { onLocked: () => void }) {
         <Sheet title="Credits" onClose={() => setSheet(null)}>
           <Credits />
         </Sheet>
+      ) : sheet && 'account' in sheet ? (
+        <AccountSheet
+          task={sheet.account}
+          address={sheet.address}
+          lock={lock}
+          written={dates.length > 0}
+          before={flush}
+          onJoined={onJoined}
+          onLock={(now) => {
+            setLock(now)
+            setCame(false)
+          }}
+          onLeft={() => {
+            setPrefs({ name: null, title: '', bookmark: null, since: null })
+            onLocked()
+          }}
+          onClose={() => setSheet(null)}
+        />
       ) : sheet ? (
         <LockSheet
-          task={sheet}
+          task={sheet.lock}
           lock={lock}
           before={flush}
           onLock={(now) => {
             setLock(now)
             // Kept where the lock now says it belongs.
-            setPrefs({ bookmark: prefs.bookmark, since: now ? firstYear : null })
+            setPrefs({ bookmark: prefs.bookmark })
           }}
           onRecovered={(now, keys) => {
             setSheet(null)

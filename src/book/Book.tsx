@@ -36,10 +36,12 @@ interface Props extends Omit<ComponentProps<typeof Spread>, 'marked'> {
   onIndex: () => void
   /** Never opened before, so a name can be written on the cover. After that it is changed from the settings. */
   onSign: ((name: string) => void) | null
+  /** Opens a diary that is already in an account. Only on a new book. */
+  onHave: (() => void) | null
   onCredits: () => void
 }
 
-export function Book({ cover, problem, onOpen, ribbon, onIndex, onSign, onCredits, ...spread }: Props) {
+export function Book({ cover, problem, onOpen, ribbon, onIndex, onSign, onHave, onCredits, ...spread }: Props) {
   const { day, page, single, turner, apart, owner } = spread
   const stage = useRef<HTMLDivElement>(null)
   const tip = useRef<HTMLButtonElement>(null)
@@ -167,6 +169,11 @@ export function Book({ cover, problem, onOpen, ribbon, onIndex, onSign, onCredit
                     {onSign ? (
                       <button className="first-open" onClick={onOpen}>
                         Open my diary
+                      </button>
+                    ) : null}
+                    {onHave ? (
+                      <button className="to-credits to-mine" onClick={onHave}>
+                        I already have a diary
                       </button>
                     ) : null}
                     <button className="to-credits" onClick={onCredits}>

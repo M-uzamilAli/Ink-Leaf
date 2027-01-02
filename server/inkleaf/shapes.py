@@ -89,14 +89,6 @@ class SetPassword(Sure):
     password: Way
 
 
-class NewEmail(Sure):
-    email: Email
-
-
-class ConfirmEmail(Shape):
-    code: Code
-
-
 class Address(Shape):
     email: Email
 
@@ -107,6 +99,10 @@ class SignIn(Address):
 
 class EmailCode(Address):
     code: Code
+
+
+class NewEmail(EmailCode, Sure):
+    """Another address, with the code that was sent there."""
 
 
 def to_text(data: bytes) -> str:
@@ -126,14 +122,14 @@ class BoxBack(BaseModel):
 
 
 class ServerBox(BaseModel):
-    """The server's way in. There is no box yet just after the start."""
+    """The server's way in. There is no box yet when the account is new."""
 
     key: str
     box: BoxBack | None
 
 
 class Account(BaseModel):
-    email: str | None
+    email: str
     lock_id: str | None
     # The box the password opens, once there is one.
     password: BoxBack | None
