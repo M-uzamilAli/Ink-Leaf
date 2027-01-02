@@ -1,4 +1,18 @@
 :root,
+[data-cover='persimmon'] {
+  --desk: #c9652f;
+  --on-desk: #fff8e8;
+  --cover: #1d4643;
+  --cover-deep: #153633;
+  --paper: #f8eac6;
+  --rule: #e3cf9f;
+  --ink: #16383a;
+  --ribbon: #b23a1c;
+  --blue: #2a4b8d;
+  --plum: #6d2f63;
+  --umber: #7f4a14;
+  --marker: #9fd3bd;
+}
 [data-cover='rose'] {
   --desk: #ddaaa0;
   --on-desk: #34371a;
@@ -29,29 +43,9 @@
 .glow-blue {
   --marker: #abd3e6;
 }
-[data-cover='persimmon'] {
-  --desk: #c9652f;
-  --on-desk: #fff8e8;
-  --cover: #1d4643;
-  --cover-deep: #153633;
-  --paper: #f8eac6;
-  --rule: #e3cf9f;
-  --ink: #16383a;
-  --ribbon: #b23a1c;
-  --umber: #7f4a14;
-  --marker: #9fd3bd;
-}
 /* At night the room dims; the paper stays paper. */
 @media (prefers-color-scheme: dark) {
   :root,
-  [data-cover='rose'] {
-    --desk: #573a37;
-    --on-desk: #eddfce;
-    --cover: #5c6030;
-    --cover-deep: #383b1a;
-    --paper: #eddfce;
-    --rule: #d6bdac;
-  }
   [data-cover='persimmon'] {
     --desk: #5a2c15;
     --on-desk: #ebdbb3;
@@ -60,6 +54,15 @@
     --paper: #ebdbb3;
     --rule: #d2bd8b;
     --ribbon: #a3330f;
+  }
+  [data-cover='rose'] {
+    --desk: #573a37;
+    --on-desk: #eddfce;
+    --cover: #5c6030;
+    --cover-deep: #383b1a;
+    --paper: #eddfce;
+    --rule: #d6bdac;
+    --ribbon: #a3213a;
   }
 }
 

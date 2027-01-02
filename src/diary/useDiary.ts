@@ -24,7 +24,7 @@ export interface Prefs {
 }
 
 const PREFS = 'ink-leaf-prefs'
-const DEFAULTS: Prefs = { cover: 'rose', name: null, title: '', hand: 'neat', ink: 'ink', haste: 'natural', sound: true, glow: 'yellow', nib: { size: 4, line: 'solid' }, rubber: { size: 10, whole: false, takes: 'all' }, bookmark: null, since: null }
+const DEFAULTS: Prefs = { cover: 'persimmon', name: null, title: '', hand: 'neat', ink: 'ink', haste: 'natural', sound: true, glow: 'yellow', nib: { size: 4, line: 'solid' }, rubber: { size: 10, whole: false, takes: 'all' }, bookmark: null, since: null }
 
 function readPrefs(): Prefs {
   try {
